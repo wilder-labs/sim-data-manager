@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Barn Header Options</title>
+<style>
+:root{--bg:#e8ecee;--panel:#fff;--panel2:#f2f5f6;--ink:#1b2125;--mute:#566168;--line:#d9e0e3;
+--char:#1d2124;--char2:#2a2f33;--teal:#0f4f4e;--teal2:#14706b;--teal-line:#2c7d78;--glass:rgba(255,255,255,.07);--glass2:rgba(255,255,255,.12);
+--good:#6fd9a6;--warn:#eab75c;--bad:#ff9b8f;--farm:#7db4f5;--train:#b7a4ee;--entered:#5fd0c2;
+--font:"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,sans-serif;--font-d:"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 var(--font);padding:28px max(16px,env(safe-area-inset-left)) 60px}
+h1.page{font:700 26px var(--font-d);margin:0 0 4px}.lead{color:var(--mute);margin:0 0 26px;max-width:70ch}
+.opt{margin:0 0 40px}.opt>h2{font:700 19px var(--font-d);margin:0 0 4px}.opt>p{margin:0 0 12px;color:var(--mute);max-width:90ch}
+.hero{position:relative;border-radius:18px;overflow:hidden;color:#eef6f5;min-height:250px;padding:26px 28px;
+background:repeating-linear-gradient(135deg,rgba(255,255,255,.025) 0 2px,transparent 2px 14px),linear-gradient(160deg,#145a58,#0f4746 60%,#0c3b3a);
+box-shadow:0 1px 0 rgba(255,255,255,.08) inset,0 10px 30px rgba(15,40,40,.25);display:grid;grid-template-columns:minmax(260px,360px) minmax(0,1fr);gap:28px;align-items:end}
+.who .date{font-size:13px;opacity:.75}.who h3{font:800 44px/1.05 var(--font-d);margin:6px 0 10px;letter-spacing:-.01em}
+.who .sum{font-size:15px;opacity:.9}.pill{display:inline-block;background:#f9ecd2;color:#6b3f05;border-radius:99px;padding:1px 9px;font-weight:650;font-size:13px}
+.zone{min-width:0;align-self:stretch;display:flex;flex-direction:column;justify-content:flex-end;padding-top:52px}
+.tag{font-size:11px;letter-spacing:.08em;text-transform:uppercase;opacity:.7;margin-bottom:8px}
+.glass{background:var(--glass);border:1px solid rgba(255,255,255,.12);border-radius:14px;box-shadow:0 1px 0 rgba(255,255,255,.12) inset,0 10px 24px rgba(0,0,0,.18)}
+.num{font-variant-numeric:tabular-nums}
+/* 1 post board */
+.board{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.post{padding:14px 16px;background:linear-gradient(180deg,#0b2423,#0a1d1c);border:1px solid #2b5654;border-radius:12px;box-shadow:0 2px 0 #062221,0 12px 22px rgba(0,0,0,.3),0 1px 0 rgba(255,255,255,.07) inset}
+.post .t{font:700 12px var(--font);color:#9fd6cf;letter-spacing:.06em;text-transform:uppercase}
+.post .h{font:800 19px var(--font-d);margin:4px 0 2px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.post .r{font-size:13px;opacity:.8}.led{font:700 30px/1 ui-monospace,"Cascadia Mono",Consolas,monospace;color:#ffd36b;text-shadow:0 0 10px rgba(255,200,90,.45);margin-top:10px;letter-spacing:.04em}
+.led small{font-size:12px;color:#c9b57d;text-shadow:none;margin-left:6px;letter-spacing:0}
+/* 2 week strip */
+.week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px}
+.day{padding:10px 8px 12px;text-align:center;min-height:132px}.day.today{background:rgba(255,255,255,.16);transform:translateY(-6px);box-shadow:0 1px 0 rgba(255,255,255,.2) inset,0 16px 26px rgba(0,0,0,.28)}
+.day b{display:block;font-size:12px;opacity:.75;letter-spacing:.05em}.day .d{font:800 24px var(--font-d)}
+.dots{display:flex;flex-wrap:wrap;gap:4px;justify-content:center;margin-top:8px}.dot{width:10px;height:10px;border-radius:50%;box-shadow:0 1px 2px rgba(0,0,0,.35)}
+.e{background:var(--entered)}.tr{background:var(--train)}.fm{background:var(--farm)}
+.day .n{font-size:12px;margin-top:8px;opacity:.85}
+.legend{display:flex;gap:16px;font-size:12px;opacity:.85;margin-top:10px}.legend span{display:inline-flex;align-items:center;gap:6px}
+/* 3 spotlight */
+.spot{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1fr);gap:12px}
+.card3d{padding:16px 18px;transform:perspective(900px) rotateY(-6deg) rotateX(3deg);background:linear-gradient(150deg,rgba(255,255,255,.18),rgba(255,255,255,.05));border:1px solid rgba(255,255,255,.2);border-radius:16px;box-shadow:0 22px 40px rgba(0,0,0,.35),0 1px 0 rgba(255,255,255,.3) inset}
+.card3d .k{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#bfe9e3}.card3d .h{font:800 24px var(--font-d);margin:4px 0}
+.gauge{display:flex;align-items:center;gap:14px;margin-top:6px}.gauge svg{flex:none}
+.mini{padding:14px 16px}.mini .k{font-size:12px;opacity:.75}.mini .v{font:800 26px var(--font-d)}.mini .s{font-size:12px;opacity:.8}
+/* 4 do next */
+.acts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.act{padding:14px 16px;border-radius:14px;color:#10201f;background:linear-gradient(180deg,#fdfefe,#e4eeec);box-shadow:0 1px 0 #fff inset,0 4px 0 #9cb9b5,0 14px 22px rgba(0,0,0,.25);display:flex;flex-direction:column;gap:4px}
+.act .c{font:800 32px/1 var(--font-d)}.act .l{font-weight:650}.act .s{font-size:12px;color:#4f5d61}
+.act.hot{background:linear-gradient(180deg,#fff7e9,#f7e3bd);box-shadow:0 1px 0 #fff inset,0 4px 0 #cfa25a,0 14px 22px rgba(0,0,0,.25)}
+.act .go{margin-top:auto;font-size:13px;font-weight:700;color:#0f5e59}
+/* 5 track */
+.trackwrap{display:grid;grid-template-columns:minmax(0,1fr) 210px;gap:16px;align-items:center}
+.trackwrap svg{width:100%;height:auto;max-height:210px;filter:drop-shadow(0 14px 18px rgba(0,0,0,.35))}
+.tk{list-style:none;margin:0;padding:0;display:grid;gap:8px;font-size:14px}.tk li{display:flex;align-items:center;gap:8px}.tk b{margin-left:auto}
+.search{position:absolute;top:22px;right:24px;width:min(330px,40%);height:40px;border-radius:99px;background:#fff;color:#677;display:flex;align-items:center;padding:0 16px;font-size:14px;box-shadow:0 4px 12px rgba(0,0,0,.2)}
+.why{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-top:12px}
+.why div{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:13px;color:var(--mute)}.why b{color:var(--ink)}
+@media (max-width:900px){.hero{grid-template-columns:1fr}.board,.spot,.acts{grid-template-columns:1fr 1fr}.week{grid-template-columns:repeat(7,minmax(38px,1fr));overflow-x:auto}.trackwrap{grid-template-columns:1fr}.search{display:none}.card3d{transform:none}}
+</style></head><body>
+<h1 class="page">Five ideas for the empty part of the header</h1>
+<p class="lead">Same teal header, same title and summary on the left. Each option fills the space between the summary and the search box. The horses and races are sample data. Pick one, or mix two (for example 1 on top of 4).</p>
+
+<section class="opt"><h2>1. Post board</h2><p>Your next three entered races as a tote board: horse, track, race and a live countdown to post. The first thing you check each day, right where your eye lands.</p>
+<div class="hero"><div class="search">Search horses, stables, sires</div>
+<div class="who"><div class="date">Wednesday, November 11 · unreal</div><h3>Unreal Racing</h3><div class="sum">58 horses across 6 stables: 3 entered, 9 in training, 12 on the farm. <span class="pill">11 need a look</span></div></div>
+<div class="zone"><div class="tag">Next to post</div><div class="board">
+<div class="post"><div class="t">Thu Nov 12 · ITY R4</div><div class="h">COFFEE CONNECTION</div><div class="r">6f dirt · Alw $42,000 · renojef</div><div class="led num">18:42:07<small>to post</small></div></div>
+<div class="post"><div class="t">Fri Nov 13 · PAR R2</div><div class="h">FARRERTHANDUBAI SI</div><div class="r">1m turf · Mdn $30,000 · renojef</div><div class="led num">1d 16:12<small>to post</small></div></div>
+<div class="post"><div class="t">Sat Nov 14 · BRK R7</div><div class="h">SWIVEL CHAIR</div><div class="r">7f turf · Clm $35,000 · unreal</div><div class="led num">2d 21:30<small>to post</small></div></div>
+</div></div></div>
+<div class="why"><div><b>Data:</b> already have it (entered horses and dates from your All Horses page).</div><div><b>Cost:</b> no extra site requests.</div><div><b>Phone:</b> becomes a swipe row.</div></div></section>
+
+<section class="opt"><h2>2. Week ahead</h2><p>Seven raised day tiles, today lifted forward. Dots show what happens each day: races, training done, horses that can come off the farm. You see a busy day or an empty week at a glance.</p>
+<div class="hero"><div class="search">Search horses, stables, sires</div>
+<div class="who"><div class="date">Wednesday, November 11 · unreal</div><h3>Unreal Racing</h3><div class="sum">58 horses across 6 stables: 3 entered, 9 in training, 12 on the farm. <span class="pill">11 need a look</span></div></div>
+<div class="zone"><div class="tag">This week</div><div class="week">
+<div class="day today glass"><b>WED</b><div class="d">11</div><div class="dots"><i class="dot tr"></i><i class="dot tr"></i></div><div class="n">2 done training</div></div>
+<div class="day glass"><b>THU</b><div class="d">12</div><div class="dots"><i class="dot e"></i></div><div class="n">1 race</div></div>
+<div class="day glass"><b>FRI</b><div class="d">13</div><div class="dots"><i class="dot e"></i><i class="dot tr"></i><i class="dot fm"></i></div><div class="n">1 race · 1 off farm</div></div>
+<div class="day glass"><b>SAT</b><div class="d">14</div><div class="dots"><i class="dot e"></i><i class="dot tr"></i><i class="dot tr"></i><i class="dot tr"></i></div><div class="n">1 race · 3 ready</div></div>
+<div class="day glass"><b>SUN</b><div class="d">15</div><div class="dots"><i class="dot fm"></i><i class="dot fm"></i></div><div class="n">2 off farm</div></div>
+<div class="day glass"><b>MON</b><div class="d">16</div><div class="dots"></div><div class="n" style="opacity:.6">nothing yet</div></div>
+<div class="day glass"><b>TUE</b><div class="d">17</div><div class="dots"><i class="dot tr"></i></div><div class="n">1 ready</div></div>
+</div><div class="legend"><span><i class="dot e"></i>race</span><span><i class="dot tr"></i>training done</span><span><i class="dot fm"></i>can leave the farm</span></div></div></div>
+<div class="why"><div><b>Data:</b> have it (plan dates on the All Horses page).</div><div><b>Cost:</b> no extra site requests.</div><div><b>Click:</b> a day filters the stables below to those horses.</div></div></section>
+
+<section class="opt"><h2>3. Spotlight</h2><p>A tilted 3D card for one horse worth your attention today (best last speed, a recent winner or the one that has waited longest), plus two small number cards. More game feel, like a featured card on a PlayStation home screen.</p>
+<div class="hero"><div class="search">Search horses, stables, sires</div>
+<div class="who"><div class="date">Wednesday, November 11 · unreal</div><h3>Unreal Racing</h3><div class="sum">58 horses across 6 stables: 3 entered, 9 in training, 12 on the farm. <span class="pill">11 need a look</span></div></div>
+<div class="zone"><div class="tag">Today</div><div class="spot">
+<div class="card3d"><div class="k">Horse to watch · fastest last race</div><div class="h">SWIVEL CHAIR</div>
+<div class="gauge"><svg width="86" height="86" viewBox="0 0 86 86" aria-hidden="true"><circle cx="43" cy="43" r="34" fill="none" stroke="rgba(255,255,255,.15)" stroke-width="9"/><circle cx="43" cy="43" r="34" fill="none" stroke="#ffd36b" stroke-width="9" stroke-linecap="round" stroke-dasharray="168 214" transform="rotate(-90 43 43)"/><text x="43" y="49" text-anchor="middle" fill="#fff" font-size="20" font-weight="800">108</text></svg>
+<div class="num">4yo colt · 18 starts, 3 wins<br>Last: 2nd at SPA, 8f turf<br><span style="color:#ffd36b">Not entered · 85 days off</span></div></div></div>
+<div class="glass mini"><div class="k">Winners this month</div><div class="v num">4</div><div class="s">$212,400 earned</div></div>
+<div class="glass mini"><div class="k">Best speed this week</div><div class="v num">112.4</div><div class="s">HEARTWOOD STRIKE</div></div>
+</div></div></div>
+<div class="why"><div><b>Data:</b> speeds and finishes from your live SDM.</div><div><b>Cost:</b> no extra site requests.</div><div><b>Rotates:</b> the pick changes each refresh by rule.</div></div></section>
+
+<section class="opt"><h2>4. Do next</h2><p>Four big raised buttons for the jobs waiting on you, with the count on each. One click filters the stables below to those horses. Turns the header into a to-do list.</p>
+<div class="hero"><div class="search">Search horses, stables, sires</div>
+<div class="who"><div class="date">Wednesday, November 11 · unreal</div><h3>Unreal Racing</h3><div class="sum">58 horses across 6 stables: 3 entered, 9 in training, 12 on the farm. <span class="pill">11 need a look</span></div></div>
+<div class="zone"><div class="tag">Do next</div><div class="acts">
+<div class="act hot"><div class="c num">10</div><div class="l">Ready, not entered</div><div class="s">Fit and sitting idle</div><div class="go">Find races →</div></div>
+<div class="act"><div class="c num">4</div><div class="l">Need training</div><div class="s">Nothing booked</div><div class="go">Show them →</div></div>
+<div class="act"><div class="c num">2</div><div class="l">Can leave the farm</div><div class="s">Rest is over</div><div class="go">Show them →</div></div>
+<div class="act"><div class="c num">7</div><div class="l">Long gap</div><div class="s">60+ days since a race</div><div class="go">Show them →</div></div>
+</div></div></div>
+<div class="why"><div><b>Data:</b> have it (the same flags that make "need a look").</div><div><b>Cost:</b> no extra site requests.</div><div><b>Note:</b> overlaps the "Needs attention" card a little; that card could shrink.</div></div></section>
+
+<section class="opt"><h2>5. The track</h2><p>An oval racetrack drawn in the header. Every horse is a dot: on the track if entered, on the backstretch if training, in the infield barn if on the farm. Pure eye candy with real numbers behind it, and hovering a dot shows the horse.</p>
+<div class="hero"><div class="search">Search horses, stables, sires</div>
+<div class="who"><div class="date">Wednesday, November 11 · unreal</div><h3>Unreal Racing</h3><div class="sum">58 horses across 6 stables: 3 entered, 9 in training, 12 on the farm. <span class="pill">11 need a look</span></div></div>
+<div class="zone"><div class="tag">Your barn right now</div><div class="trackwrap">
+<svg viewBox="0 0 560 210" role="img" aria-label="Racetrack with 58 horses placed by what they are doing">
+<defs><linearGradient id="dirt" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c9a679"/><stop offset="1" stop-color="#9c7a4f"/></linearGradient><linearGradient id="turf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4f9a64"/><stop offset="1" stop-color="#2f6b45"/></linearGradient></defs>
+<rect x="10" y="10" width="540" height="190" rx="95" fill="url(#dirt)"/><rect x="40" y="38" width="480" height="134" rx="67" fill="url(#turf)"/>
+<rect x="60" y="56" width="440" height="98" rx="49" fill="#1d5c4f"/>
+<rect x="225" y="80" width="110" height="50" rx="6" fill="#e9e6dd"/><path d="M220 82 L280 62 L340 82 Z" fill="#a9301f"/><text x="280" y="111" text-anchor="middle" font-size="13" font-weight="700" fill="#1d2124">FARM 12</text>
+<line x1="280" y1="10" x2="280" y2="38" stroke="#fff" stroke-width="3"/>
+<g fill="#5fd0c2" stroke="#0b2423" stroke-width="2"><circle cx="300" cy="24" r="7"/><circle cx="420" cy="26" r="7"/><circle cx="160" cy="185" r="7"/></g>
+<g fill="#b7a4ee" stroke="#0b2423" stroke-width="1.5"><circle cx="90" cy="105" r="6"/><circle cx="72" cy="80" r="6"/><circle cx="72" cy="130" r="6"/><circle cx="110" cy="62" r="6"/><circle cx="110" cy="148" r="6"/><circle cx="488" cy="105" r="6"/><circle cx="470" cy="70" r="6"/><circle cx="470" cy="140" r="6"/><circle cx="440" cy="60" r="6"/></g>
+<g fill="#ffd36b" stroke="#0b2423" stroke-width="1.5"><circle cx="160" cy="48" r="5"/><circle cx="185" cy="48" r="5"/><circle cx="210" cy="48" r="5"/><circle cx="350" cy="162" r="5"/><circle cx="375" cy="162" r="5"/><circle cx="400" cy="162" r="5"/><circle cx="160" cy="162" r="5"/><circle cx="185" cy="162" r="5"/><circle cx="350" cy="48" r="5"/><circle cx="375" cy="48" r="5"/><circle cx="210" cy="162" r="5"/></g>
+</svg>
+<ul class="tk"><li><i class="dot" style="background:#5fd0c2"></i>Entered<b class="num">3</b></li><li><i class="dot tr"></i>Training<b class="num">9</b></li><li><i class="dot" style="background:#ffd36b"></i>Ready, not entered<b class="num">11</b></li><li><i class="dot fm"></i>On the farm<b class="num">12</b></li></ul>
+</div></div></div>
+<div class="why"><div><b>Data:</b> have it.</div><div><b>Cost:</b> no extra site requests.</div><div><b>Phone:</b> the oval shrinks to a strip with the four counts.</div></div></section>
+</body></html>
