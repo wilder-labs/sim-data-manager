@@ -40,6 +40,21 @@ class TrainerRating(unittest.TestCase):
         self.assertGreater(by['Big']['rating'], by['Small']['rating'])
         self.assertEqual(by['Big']['rank'], 1)
 
+    def test_small_fields_left_out_of_top5_and_top3(self):
+        # Small: 10 starts in 4-horse fields (top 5 is certain) plus 10 in 8-horse fields finishing 4th
+        for i in range(10):
+            self.race('2026-10-05', 4, [(1, 4)])
+            self.race('2026-10-05', 8, [(1, 4)])
+            self.race('2026-10-05', 3, [(2, 3)])             # Big: 3-horse fields, top 3 is certain
+            self.race('2026-10-05', 8, [(2, 6)])
+        by = {r['name']: r for r in TR.board(self.st, self.roster, '2026-10-05', '2026-10-11')['rows']}
+        s, b = by['Small'], by['Big']
+        self.assertEqual((s['top5'], s['top5_starts']), (10, 10))   # only the 8-horse starts count
+        self.assertAlmostEqual(s['exp_top5'], 10 * 5 / 8.0)
+        self.assertEqual(s['itm_starts'], 20)
+        self.assertEqual(b['itm_starts'], 10)                        # 3-horse starts left out of top 3
+        self.assertEqual(b['itm_pct'], 0.0)
+
     def test_start_mark_and_join_date(self):
         for i in range(5):
             self.race('2026-10-06', 8, [(1, 1)])           # Small: 5 starts, under the 10-a-week mark
