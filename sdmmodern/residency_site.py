@@ -1,15 +1,16 @@
 """The public leaderboard site: one link, tabs across the top, real numbers from the database.
 
-Tabs: The Tote, Claiming Poll, Top 10 Poll, Stakes Room, Claiming Crown, Member Cards, Week in the Books.
+Tabs: The Tote, Trainer Rating, Claiming Poll, Top 10 Poll, Stakes Room, Claiming Crown, Member Cards, Week in the Books.
 Every tab is its own page with plain links (no script except the Tote's row-open). Look, dates and sort come from the link.
 Nothing here contacts any other server. Called from residency_portal.live_page.
 """
 import datetime, math
 from . import residency as RS
 from . import residency_portal as P
+from . import trainer_rating as TR
 
 _X = P._X
-TABS = (('tote', 'The Tote'), ('poll', 'Claiming Poll'), ('top10', 'Top 10 Poll'), ('stakes', 'Stakes Room'),
+TABS = (('tote', 'The Tote'), ('rating', 'Trainer Rating'), ('poll', 'Claiming Poll'), ('top10', 'Top 10 Poll'), ('stakes', 'Stakes Room'),
         ('crown', 'Claiming Crown'), ('cards', 'Member Cards'), ('week', 'Week in the Books'))
 SITE_BOARDS = tuple(k for k, _ in TABS)
 GRADES = ('All', 'G1', 'G2', 'G3', 'Stk')
@@ -403,7 +404,10 @@ def site_document(store, roster, d_from, d_to, rule, code, board, look, rng, sor
         script = '<script>%s</script>' % P.TOTE_JS
     else:
         script = ''
-        if board in ('poll', 'top10'):
+        if board == 'rating':
+            title, sub, inner = TR.site_inner(TR.board(store, roster, d_from, d_to))
+            content = _board(title, sub, '', inner)
+        elif board in ('poll', 'top10'):
             data = P.polls(store, roster, d_from, d_to, 'all')
             title, sub, inner = poll_inner(data, 'claiming' if board == 'poll' else 'overall')
             content = _board(title, sub, '', inner)
