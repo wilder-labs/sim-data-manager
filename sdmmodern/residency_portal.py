@@ -7,6 +7,7 @@ Routes (wired in server.py):
   GET  /api/residency/status         can this copy accept uploads, and the date range of the data
   GET  /api/residency/roster?code=   a saved roster (names only) and its saved scoring rules
   GET  /api/residency/board?...      the leaderboard as JSON
+  GET  /api/residency/rating?...     the trainer rating (Trainer of the Week / Year) as JSON: code, from, to
   GET  /api/residency/export?...     the same as a file: kind=members|stables (CSV) or kind=json
   POST /api/residency/upload         build and save a roster from an uploaded file
   POST /api/residency/rules          save the scoring rules for a residency
@@ -929,8 +930,8 @@ def tote_document(store, roster, d_from, d_to, rule=None, look='auto', sort='pts
 
 # ---------------------------------------------------------------- public boards (live, read-only, switched on by the admin)
 PUBLIC_RANGES = ('latest', 'this_week', 'last_week', 'last_4', 'season')
-PUBLIC_BOARDS = ('tote', 'poll', 'top10', 'stakes', 'crown', 'cards', 'week', 'claiming', 'overall', 'standings')
-SITE_BOARDS = ('tote', 'poll', 'top10', 'stakes', 'crown', 'cards', 'week')
+PUBLIC_BOARDS = ('tote', 'rating', 'poll', 'top10', 'stakes', 'crown', 'cards', 'week', 'claiming', 'overall', 'standings')
+SITE_BOARDS = ('tote', 'rating', 'poll', 'top10', 'stakes', 'crown', 'cards', 'week')
 SITE_GRADES = ('All', 'G1', 'G2', 'G3', 'Stk')
 LIVE_TTL = 300
 _live_cache = {}
@@ -1108,7 +1109,7 @@ def route(app, method, path, q, headers, body=b''):
                     'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com" + script + "; frame-ancestors *",
                     'Cache-Control': 'public, max-age=300'}
             with app.lock:
-                if path in ('/api/residency/roster', '/api/residency/board', '/api/residency/polls', '/api/residency/embed', '/api/residency/export'):
+                if path in ('/api/residency/roster', '/api/residency/board', '/api/residency/polls', '/api/residency/rating', '/api/residency/embed', '/api/residency/export'):
                     _check_read(st, headers, _code(q.get('code')))
                 if path == '/api/residency/status':
                     lo, hi = data_range(st)
@@ -1125,6 +1126,10 @@ def route(app, method, path, q, headers, body=b''):
                     return j(dict(roster=roster_view(load_roster(st, code)), rule=load_rule(st, code), public=get_public(st, code)))
                 if path == '/api/residency/board':
                     return j(_board_from_query(st, q))
+                if path == '/api/residency/rating':
+                    from . import trainer_rating as TR
+                    code = _code(q.get('code'))
+                    return j(TR.board(st, load_roster(st, code), q.get('from'), q.get('to')))
                 if path == '/api/residency/polls':
                     code = _code(q.get('code'))
                     return j(polls(st, load_roster(st, code), q.get('from'), q.get('to'), q.get('age', 'all')))
