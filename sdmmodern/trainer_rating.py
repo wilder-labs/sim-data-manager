@@ -41,12 +41,7 @@ def tally(store, roster, d_from, d_to):
     db = store.db
     stables = [dict(s, member_key=s.get('member_key') or RS.norm_key(s['member'])) for s in roster.get('stables', [])]
     keys = {s['key'] for s in stables}
-    key_of_id = {}
-    for row in db.execute('SELECT id, oname, o15, o12, o10 FROM owners'):
-        for v in row[1:]:
-            k = RS.norm_key(v or '')
-            if k in keys:
-                key_of_id.setdefault(row[0], set()).add(k)
+    key_of_id = P.key_of_ids(store, keys)
     lines = {}
     for s in stables:
         lines.setdefault(s['key'], []).append(s)
@@ -55,12 +50,13 @@ def tally(store, roster, d_from, d_to):
         out.setdefault(s['member_key'], dict(name=s['member'], stables=set(), starts=0, w=0, p=0, s=0, t5=0, i3=0, ni=0, n5=0, xw=0.0, xi=0.0, x5=0.0,
                                              earn=0.0, sp=0, g1=0, g2=0, g3=0, stk=0, small=0))['stables'].add(s['key'])
     ids = sorted(key_of_id)
+    _days = {}
     for i in range(0, len(ids), 400):
         part = ids[i:i + 400]
-        sql = ('SELECT e.owner_id, e.week, e.fin, r.restr, r.size, e.earn FROM entries e JOIN races r ON r.racenum = e.racenum '
-               'WHERE e.owner_id IN (%s) AND e.week BETWEEN ? AND ?' % ','.join('?' * len(part)))
-        for oid, wk, fin, restr, size, earn in db.execute(sql, part + [w0, w1]):
-            day = P.date_of(store, wk).isoformat()
+        sql = (('SELECT e.owner_id, e.week, e.fin, r.restr, r.size, e.earn FROM entries e JOIN races r ON r.racenum = e.racenum '
+                'WHERE ' + P.owner_in(w0, w1) + ' AND e.week BETWEEN ? AND ?') % ','.join('?' * len(part)))
+        for oid, wk, fin, restr, size, earn in db.execute(sql, part + P.span_args(w0, w1) + [w0, w1]):
+            day = _days.get(wk) or _days.setdefault(wk, P.date_of(store, wk).isoformat())
             seen = set()
             for k in key_of_id[oid]:
                 line = next((x for x in lines[k] if (not x['joined'] or x['joined'] <= day) and (not x['left'] or day <= x['left'])), None)
@@ -102,22 +98,37 @@ def _clip(x):
     return max(0.0, min(1.0, x))
 
 
-def score(a, weeks):
-    """Rating out of 100 and each part out of 100, or (None, None) when under the start mark."""
+RESIDENCY = dict(weights=WEIGHTS, scale=SCALE, club_eps=CLUB_EPS, club_sp=CLUB_SP, min_week=MIN_WEEK)
+
+# The same rating for every trainer in the game (Trainer Rankings list). Scales set from the whole 2026 game (through
+# Nov 29): every non-computer trainer with 95 or more starts, low end near the 1st percentile and high end near the best
+# trainer, so the top of the list spreads out instead of tying at 100. Fixed, so a 2027
+# rating reads the same as a 2026 one. No starts credit (every part is per start), and the start mark is 2 a week,
+# since one game stable runs far fewer races than a residency member with dozens of stables.
+GAME_WEIGHTS = dict(win=30, itm=23, stakes=17, eps=15, top5=15)
+GAME_SCALE = dict(win=(0.4, 2.4), itm=(0.5, 1.55), top5=(0.55, 1.4), eps=(3.2, 4.4), sp=(0.004, 0.06))
+GAME = dict(weights=GAME_WEIGHTS, scale=GAME_SCALE, club_eps=6092.0, club_sp=0.0108, min_week=2)
+
+
+def score(a, weeks, cfg=None):
+    """Rating out of 100 and each part out of 100, or (None, None) when under the start mark.
+    cfg: RESIDENCY (default) or GAME."""
+    cfg = cfg or RESIDENCY
+    W, SC, ceps, csp = cfg['weights'], cfg['scale'], cfg['club_eps'], cfg['club_sp']
     n = a['starts']
-    if n < round(MIN_WEEK * weeks) or n == 0:
+    if n < round(cfg['min_week'] * weeks) or n == 0:
         return None, None
     ae = dict(win=(a['w'] + PULL['win']) / (a['xw'] + PULL['win']),
               itm=(a['i3'] + PULL['itm']) / (a['xi'] + PULL['itm']),
               top5=(a['t5'] + PULL['top5']) / (a['x5'] + PULL['top5']))
-    earn = min(a['earn'], EARN_CAP * CLUB_EPS * n)
-    eps = math.log10(max(1.0, (earn + EVEN_EPS * CLUB_EPS) / (n + EVEN_EPS)))
-    sp = (a['sp'] + EVEN_SP * CLUB_SP) / (n + EVEN_SP)
-    sc = lambda v, k: _clip((v - SCALE[k][0]) / (SCALE[k][1] - SCALE[k][0]))
+    earn = min(a['earn'], EARN_CAP * ceps * n)
+    eps = math.log10(max(1.0, (earn + EVEN_EPS * ceps) / (n + EVEN_EPS)))
+    sp = (a['sp'] + EVEN_SP * csp) / (n + EVEN_SP)
+    sc = lambda v, k: _clip((v - SC[k][0]) / (SC[k][1] - SC[k][0]))
     parts = dict(win=sc(ae['win'], 'win'), itm=sc(ae['itm'], 'itm'), top5=sc(ae['top5'], 'top5'), eps=sc(eps, 'eps'), stakes=sc(sp, 'sp'),
                  vol=_clip(math.log(max(n / weeks, 1e-9) / V_LO) / math.log(float(V_HI) / V_LO)))
-    total = sum(WEIGHTS[k] * parts[k] for k in WEIGHTS)
-    return round(total, 1), {k: int(round(100 * parts[k])) for k in WEIGHTS}
+    total = sum(W[k] * parts[k] for k in W)
+    return round(total, 1), {k: int(round(100 * parts[k])) for k in W}
 
 
 def board(store, roster, d_from, d_to):
@@ -163,7 +174,7 @@ def site_inner(data):
     days = data['period']['days']
     title = title_for(days)
     sub = '%s to %s (%d days) &middot; %d+ starts to qualify &middot; rated per start, with wins and places weighed against field size' % (
-        X(data['period']['from']), X(data['period']['to']), days, data['min_starts'])
+        P._md(P._date(data['period']['from'], 'From')), P._md(P._date(data['period']['to'], 'To')), days, data['min_starts'])
     rated = [r for r in data['rows'] if r['rating'] is not None]
     if not rated:
         return title, sub, '<div class="none">No member has enough starts in these dates yet (%d needed).</div>' % data['min_starts']

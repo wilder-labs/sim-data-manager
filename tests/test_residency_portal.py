@@ -484,10 +484,11 @@ class Routes(Base):
         self.assertEqual(s, 200)
         t = data.decode()
         self.assertIn('Week in<br>the books', t); self.assertIn('Week of Oct 12', t)
-        self.assertIn('<div class="n">1</div><div class="t">Ann</div>', t)
+        self.assertIn('<div class="n">1</div><div class="t" style="font-size:4.60cqw">Ann</div>', t)
         self.assertIn('stakes wins', t); self.assertIn('class="tick"', t)
         self.assertNotIn('<script', t.lower())
-        self.assertIn('fonts.googleapis.com', hdr['Content-Security-Policy'])
+        self.assertIn("font-src 'self'", hdr['Content-Security-Policy'])        # fonts from this site only, no outside server
+        self.assertNotIn('googleapis', hdr['Content-Security-Policy'] + t)
         self.assertEqual(self.live(board='week', range='this_week')[0], 200)
 
     def test_tote_is_default_with_real_rows_sorting_and_looks(self):
@@ -500,11 +501,13 @@ class Routes(Base):
         self.pub('sesame', enabled=True)
         s, ct, data, hdr = self.live()                                  # no board given: the Tote
         t = data.decode()
-        self.assertEqual(s, 200); self.assertIn('<th class="wcol">Win</th>', t); self.assertIn('class="silk"', t); self.assertIn('8 weeks', t)
-        self.assertIn('>Ann</span>', t); self.assertIn('$2,000', t)
+        self.assertEqual(s, 200); self.assertIn('<th>1st</th>', t); self.assertIn('Points, last 8 weeks', t)
+        self.assertNotIn('silk', t.lower())                              # no made-up silks: members carry no color of their own
+        self.assertIn('<b>Ann</b>', t); self.assertIn('$2,000', t); self.assertIn('Trophy shelf', t); self.assertIn('How points work', t)
+        self.assertNotIn('BPs', t)
         self.assertIn("script-src 'unsafe-inline'", hdr['Content-Security-Policy'])
         self.assertIn('data-look="paper"', self.live(look='paper')[2].decode())
-        self.assertIn('sorted by wins', self.live(sort='w')[2].decode())
+        self.assertIn('Sorted by wins', self.live(sort='w')[2].decode())
         self.assertEqual(self.live(look='neon')[0], 404); self.assertEqual(self.live(sort='x')[0], 404)
         self.assertNotIn("script-src", self.live(board='claiming')[3]['Content-Security-Policy'])
 
@@ -521,6 +524,22 @@ class Routes(Base):
             db.execute('INSERT INTO entries(racenum,week,hid,owner_id,fin,earn) VALUES(?,?,?,?,?,?)', (rn, wk(day), hid, owner, fin, 1000))
         self.race('2026-10-18', 'Clm'); db.commit()
         self.pub('sesame', enabled=True)
+
+    def test_tote_uses_the_residency_scoring_and_scales_bars_to_the_leader(self):
+        from sdmmodern import residency_site as SITE
+        self.site_data()
+        roster = P.load_roster(self.st, 'tst')
+        rule = dict(points=[10, 8, 6, 4, 3, 2, 1], bonus=dict(stk=0, g3=0, g2=0, g1=0), bonus_on='place')
+        sub, ticker, segs, body = SITE.tote_site(self.st, roster, '2026-10-05', '2026-10-18', rule, 'pts', '?')
+        b = P.compute(self.st, roster, '2026-10-05', '2026-10-18', rule)
+        lead, second = b['members'][0], b['members'][1]
+        self.assertIn('8th and lower earn none', body)                   # 7 places pay with this scoring
+        self.assertIn('<b>1</b><small>7th</small>', body)
+        self.assertIn('Total <b>%s points</b>' % format(int(lead['total']), ','), body)
+        self.assertIn('style="width:100.0%"', body)                       # the leader fills the bar
+        self.assertIn('style="width:%.1f%%"' % (100.0 * second['total'] / lead['total']), body)
+        self.assertIn('Lead over 2nd', ticker)
+        self.assertIn('&minus;%s' % format(int(lead['total'] - second['total']), ','), body)   # Behind is the gap to 1st
 
     def test_stakes_room_counts_money_finishes_not_just_the_purse(self):
         self.hosted()
@@ -553,6 +572,7 @@ class Routes(Base):
                 self.assertIn('aria-current="page"', t)
                 self.assertIn('Leaderboards', t)
                 self.assertNotIn('<script>x</script>', t)               # names from the data are escaped
+                self.assertNotIn('silk', t.lower()); self.assertNotIn('#c8362b', t)    # no made-up silks or member colors on any board
                 self.assertEqual("script-src" in hdr['Content-Security-Policy'], board == 'tote', board)
         t = self.live(board='stakes', range='this_week')[2].decode()
         self.assertIn('&lt;script&gt;x&lt;/script&gt; Dash', t); self.assertIn('class="gr G2"', t); self.assertIn('class="gr Stk"', t)

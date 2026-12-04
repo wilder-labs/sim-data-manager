@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Race - Sim Data Center</title>
+<link rel="preload" href="/sdc/fonts/fira-sans-800.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/sdc/fonts/fira-sans-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/sdc/sdc.css">
+<script src="/sdc/sdc.js"></script>
+</head>
+<body>
+<div id="sdc-top"></div>
+<main id="main" tabindex="-1"><div class="wrap loading" role="status">Loading the race&hellip;</div></main>
+<div id="sdc-foot"></div>
+<script>
+(function () {
+'use strict';
+var S = window.SDC, esc = S.esc, num = S.num, money = S.money, sp = S.sp, I = S.I;
+var raw = (S.get('id', '') || '').trim().slice(0, 20);
+var main = document.getElementById('main');
+var D = null, INFO = {}, FIELD = {};
+var rid = /^\d{4,5}(\.\d{1,6})?$/.test(raw) ? Number(raw).toFixed(4) : '';
+
+function mount(formHref) {
+  S.header({ formHref: formHref });
+  S.footer(document.getElementById('sdc-foot'), INFO);
+}
+
+/* the runner's start before this race and the one after it */
+function around(f, which) {
+  if (!f) return '';
+  var s = f[which + '_sp'], fin = f[which + '_fin'], days = f[which + '_days'];
+  if (fin == null && s == null) return null;
+  var bits = [];
+  if (fin != null) bits.push(S.ordn(fin));
+  if (days != null) bits.push(S.pl(days, 'day') + (which === 'prev' ? ' before' : ' later'));
+  var t = which === 'prev' ? f.prev_trainer : f.next_trainer;
+  if (t && f.trainer && t !== f.trainer) bits.push((which === 'prev' ? 'for ' : 'for ') + t);
+  return { s: s, text: bits.join(', ') };
+}
+var DEFS = Object.assign({}, S.COLS, {
+  fin: { h: 'Finish', l: 1, cell: function (r) { return '<td class="l">' + S.fin(r.fin) + '</td>'; }, v: function (r) { return r.fin; } },
+  prev: { h: 'Start before', l: 1, cell: function (r) { return cellAround(r, 'prev'); }, v: function (r) { var f = FIELD[r.hid]; return f && f.prev_sp != null ? f.prev_sp : null; } },
+  next: { h: 'Start after', l: 1, cell: function (r) { return cellAround(r, 'next'); }, v: function (r) { var f = FIELD[r.hid]; return f && f.next_sp != null ? f.next_sp : null; } }
+});
+function cellAround(r, which) {
+  var a = around(FIELD[r.hid], which);
+  if (!a) return '<td class="l gap">' + (which === 'prev' ? 'First start in the data' : 'No start since') + '</td>';
+  return '<td class="l">' + S.chip(a.s) + '<span class="of">' + esc(a.text) + '</span></td>';
+}
+function aroundLine(r) {
+  var p = around(FIELD[r.hid], 'prev'), n = around(FIELD[r.hid], 'next');
+  var out = [];
+  out.push(p ? '<span>Before ' + (p.s != null ? sp(p.s) : 'no figure') + (p.text ? ', ' + esc(p.text.split(', ')[0]) : '') + '</span>' : '<span>First start in the data</span>');
+  out.push(n ? '<span>After ' + (n.s != null ? sp(n.s) : 'no figure') + (n.text ? ', ' + esc(n.text.split(', ')[0]) : '') + '</span>' : '<span>No start since</span>');
+  return out.join('');
+}
+
+function render() {
+  if (!D) return;
+  var rows = D.rows || [], r = D.race, phone = S.phone();
+  if (!rows.length || !r) return renderNone();
+  mount(S.hrefForm(r.racenum));
+  var byFin = S.sortRows(rows, 'fin', 'asc');
+  var win = byFin[0];
+  var title = S.raceName(r), surfW = S.surfWord(r), condW = S.condWord(r);
+  var me = null, from = S.from || '';
+  if (from.indexOf('horse:') === 0) { var h = from.slice(6); rows.forEach(function (x) { if (String(x.hid) === h) me = x; }); }
+  var meTag = me ? 'You came from ' + (me.sex === 'F' ? 'her' : 'his') + ' page' : '';
+  var formHref = S.hrefForm(r.racenum);
+  var winLine = win ? 'Won by ' + S.horseLink(win.hid, win.hname) + (win.oname ? ' for ' + S.trainerLink(win.oname) : '') + ', speed ' + sp(win.sp) + (win.odds != null ? ', at odds of ' + Number(win.odds).toFixed(2) : '') + '.' : '';
+  var st = { s: S.get('s', 'fin'), d: S.get('d', '') };
+  var cols = ['fin', 'horse', 'trainer', 'sp', 'post', 'odds', 'earn', 'bp', 'prev', 'next'];
+  if (cols.indexOf(st.s) < 0) st.s = 'fin';
+  if (st.d !== 'asc' && st.d !== 'desc') st.d = st.s === 'fin' ? 'asc' : S.nextSort(st.s, null, null, DEFS);
+
+  if (!phone) {
+    main.innerHTML = '<section class="hero"><div class="wrap"><div class="hero-top"><div>' +
+      '<p class="kicker"><span class="tag fill">Race</span><span>' + S.date(r.date) + '</span><span>Race ID ' + Number(r.racenum).toFixed(4) + '</span></p>' +
+      '<h1>' + esc(title) + '</h1><p class="lede">' + winLine + '</p></div>' +
+      '<div class="hero-actions"><a class="btn ink" href="' + esc(formHref) + '">Racing form for this race' + I.next + '</a></div></div>' +
+      '<dl class="score">' +
+      '<div><dt>Distance</dt><dd>' + S.furl(r.dist) + '</dd><p class="x">furlongs</p></div>' +
+      '<div><dt>Surface</dt><dd>' + esc(surfW) + '</dd><p class="x">' + S.surfLetter(surfW) + esc(condW) + '</p></div>' +
+      '<div><dt>Age group</dt><dd>' + esc(r.age) + '</dd><p class="x">' + esc(S.ageWords(r.age)) + '</p></div>' +
+      '<div><dt>Race type</dt><dd>' + esc(S.raceType(r)) + '</dd><p class="x">' + (r.cprice > 100 ? 'claiming price ' + money(r.cprice) : '&nbsp;') + '</p></div>' +
+      '<div><dt>Purse</dt><dd>' + money(r.purse) + '</dd><p class="x">&nbsp;</p></div>' +
+      '<div><dt>Runners</dt><dd>' + num(r.runners || rows.length) + '</dd><p class="x">&nbsp;</p></div></dl>' +
+      '</div></section>' +
+      '<section class="sec last" id="field"><div class="wrap">' +
+      '<div class="sec-head"><div><h2>' + esc(title) + ': the field</h2><p>All ' + num(rows.length) + ' runners in finishing order. A horse name opens that horse&rsquo;s races. A trainer name opens that trainer. ' +
+      'Start before and Start after are each runner&rsquo;s run just before and just after this race.</p></div></div>' +
+      '<div id="tbl"></div>' + S.KEYS_D + '</div></section>';
+    var draw = function (focusKey) {
+      var v = st.s === 'fin' && st.d === 'asc' ? byFin : S.sortRows(byFin, st.s, st.d, DEFS);
+      var box = document.getElementById('tbl');
+      box.innerHTML = '<div class="tscroll">' + S.raceTable(v, { cols: cols, defs: DEFS, sortKey: st.s, sortDir: st.d, mark: me && me.hid, markTag: meTag, of: false }) + '</div>';
+      S.wireSort(box, function (k) {
+        st.d = S.nextSort(k, st.s, st.d, DEFS); st.s = k;
+        S.setParams({ s: st.s === 'fin' ? '' : st.s, d: st.s === 'fin' && st.d === 'asc' ? '' : st.d });
+        draw(k);
+      });
+      if (focusKey) { var b = box.querySelector('button.th[data-sort="' + focusKey + '"]'); if (b) b.focus(); }
+    };
+    draw();
+  } else {
+    var runner = function (x) {
+      var mark = me && x.hid === me.hid;
+      var mid = '<div class="mid">' + (mark ? '<div><span class="tag fill">' + esc(meTag) + '</span></div>' : '') +
+        '<div class="l1"><a class="main" href="' + esc(S.hrefHorse(x.hid)) + '">' + esc(S.tc(x.hname)) + '</a>' + (x.oname ? '<a class="sec q" href="' + esc(S.hrefTrainer(x.oname)) + '">' + esc(x.oname) + '</a>' : '') + '</div>' +
+        '<div class="l2"><span>Post ' + esc(x.ppos) + '</span><span>odds ' + (x.odds == null ? '' : Number(x.odds).toFixed(2)) + '</span></div>' +
+        '<div class="l3"><span>Earned ' + money(x.earn) + '</span><span>BP ' + esc(x.bps) + '</span></div>' +
+        '<div class="l4">' + aroundLine(x) + '</div></div>';
+      return '<div class="rc' + (mark ? ' me' : '') + '">' + S.pos(x.fin) + mid + S.spd(x.sp) + '</div>';
+    };
+    main.innerHTML = '<section class="m-hero pb">' +
+      '<p class="kicker"><span class="tag fill">Race</span><span>' + S.date(r.date) + '</span><span>ID ' + Number(r.racenum).toFixed(4) + '</span></p>' +
+      '<h1>' + esc(title) + '</h1>' +
+      (win ? '<p class="lede">Won by ' + esc(S.tc(win.hname)) + (win.oname ? ' for ' + esc(win.oname) : '') + ', speed ' + sp(win.sp) + '.</p>' : '') +
+      '<dl class="tiles three">' +
+      '<div class="tile"><dt>Distance</dt><dd>' + S.furl(r.dist) + 'f</dd></div>' +
+      '<div class="tile"><dt>Surface</dt><dd>' + esc(surfW) + '</dd><p class="x">' + S.surfLetter(surfW) + esc(condW) + '</p></div>' +
+      '<div class="tile"><dt>Runners</dt><dd>' + num(r.runners || rows.length) + '</dd></div>' +
+      '<div class="tile"><dt>Age group</dt><dd>' + esc(r.age) + '</dd><p class="x">' + esc(S.ageWords(r.age)) + '</p></div>' +
+      '<div class="tile"><dt>Race type</dt><dd>' + esc(S.raceType(r)) + '</dd></div>' +
+      '<div class="tile"><dt>Purse</dt><dd>' + money(r.purse) + '</dd></div></dl>' +
+      '<div class="m-actions"><a class="btn ink block" href="' + esc(formHref) + '">Racing form for this race' + I.next + '</a></div></section>' +
+      '<section class="m-sec first" id="field"><h2>' + esc(title) + ': the field</h2>' +
+      '<p class="sub-p">In finishing order. Tap a card for that horse&rsquo;s races. Tap an underlined name for the trainer. The last line is each runner&rsquo;s start before and after this one.</p>' +
+      '<div class="cards">' + byFin.map(runner).join('') + '</div>' + S.KEYS_M + '</section>';
+  }
+}
+
+function renderNone() {
+  mount();
+  var body = '<p class="kicker"><span class="tag fill">Race</span><span>ID ' + esc(rid || raw) + '</span></p><h1>No race with this ID</h1>' +
+    '<p class="lede">' + (rid ? 'The race data (' + esc(S.rangeText(INFO).replace(/^Race data /, '')) + ') has no race ' + esc(rid) + '. Check the number: a race ID looks like 8618.5303.'
+      : 'A race ID looks like 8618.5303. Search for a race with the box at the top.') + '</p>';
+  main.innerHTML = S.phone() ? '<section class="m-hero pb">' + body + '</section>' : '<section class="hero"><div class="wrap">' + body + '</div></section>';
+}
+
+if (!rid) {
+  S.enter('race:', 'Race not found');
+  S.info().then(function (i) { INFO = i || {}; renderNone(); });
+  return;
+}
+mount();
+var t0 = performance.now();
+Promise.all([S.searchApi({ kind: 'race', name: rid }), S.info()]).then(function (x) {
+  D = x[0]; INFO = x[1] || {};
+  ((D.field && D.field.horses) || []).forEach(function (f) { FIELD[f.hid] = f; });
+  var title = D.race ? S.raceName(D.race) + ', ' + S.date(D.race.date) : 'Race ' + rid;
+  S.enter('race:' + rid, title);
+  render();
+  document.documentElement.dataset.ready = String(Math.round(performance.now() - t0));
+}).catch(function (e) {
+  S.enter('race:' + rid, 'Race ' + rid);
+  mount();
+  main.innerHTML = '<div class="wrap err" role="alert"><h1 style="font-size:28px;margin-bottom:8px">This race did not load</h1><p>' + esc(e.message) + '</p></div>';
+});
+S.onMode(render);
+})();
+</script>
+</body>
+</html>

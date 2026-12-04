@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Search - Sim Data Center</title>
+<link rel="preload" href="/sdc/fonts/fira-sans-800.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/sdc/fonts/fira-sans-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/sdc/sdc.css">
+<script src="/sdc/sdc.js"></script>
+</head>
+<body>
+<div id="sdc-top"></div>
+<main id="main" tabindex="-1"><div class="wrap loading" role="status">Searching&hellip;</div></main>
+<div id="sdc-foot"></div>
+<script>
+(function () {
+'use strict';
+var S = window.SDC, esc = S.esc, num = S.num, f1 = S.f1, I = S.I;
+var main = document.getElementById('main');
+var k = S.get('k', 'horse'); if (['horse', 'owner', 'race'].indexOf(k) < 0) k = 'horse';
+var q = String(S.get('q', '') || '').trim().replace(/\s+/g, ' ').slice(0, 60);
+var from = S.isoOk(S.get('from', '')) ? S.get('from', '') : '', to = S.isoOk(S.get('to', '')) ? S.get('to', '') : '';
+var cur = k === 'horse' && S.get('cur', '') === '1';
+var INFO = {}, R = null, REG = null, ERR = '';
+var WHAT = { horse: 'horse', owner: 'trainer', race: 'race' };
+
+/* the date filter travels on to the page the visitor lands on */
+function withDates(href, trainer) {
+  var p = new URLSearchParams(); if (from) p.set('from', from); if (to) p.set('to', to); if (cur && !trainer) p.set('cur', '1');
+  var t = p.toString(); return t ? href + '&' + t : href;
+}
+var note = S.rangeNote(from, to, cur ? 'current trainer only' : '');
+
+/* horses that matched: a table on a wide screen, cards on a phone */
+var HDEFS = {
+  horse: { h: 'Horse', l: 1, cell: function (r) { return '<td class="l nm">' + S.lk(withDates(S.hrefHorse(r.hid)), esc(S.tc(r.hname))) + (r.tag ? '<span class="sexw">' + esc(r.tag) + '</span>' : '') + '</td>'; }, v: function (r) { return String(r.hname || ''); } },
+  sex: { h: 'Sex and age', l: 1, cell: function (r) { var a = S.horseAge(r.hid, INFO.last_date || new Date().toISOString()); return '<td class="l q">' + (a ? a + 'yo ' : '') + esc(S.sexWord(r.sex, a)) + '</td>'; }, v: function (r) { return String(r.hid); } },
+  crop: { h: 'Crop', cell: function (r) { var c = S.crop(r.hid); return '<td class="q">' + (c ? c - 1 : '') + '</td>'; }, v: function (r) { return S.crop(r.hid); } },
+  trainer: { h: 'Trainer', l: 1, cell: function (r) { return '<td class="l">' + S.trainerLink(r.owner) + '</td>'; }, v: function (r) { return String(r.owner || '').toLowerCase(); } },
+  starts: { h: 'Starts', cell: function (r) { return '<td>' + num(r.starts) + '</td>'; }, v: function (r) { return r.starts; } },
+  last: { h: 'Last ran', l: 1, cell: function (r) { return '<td class="l">' + S.date(S.dateOfWeek(r.last_week, INFO)) + '</td>'; }, v: function (r) { return r.last_week; } },
+  reg: { h: 'Family', l: 1, nosort: 1, cell: function (r) { return '<td class="l">' + S.lk(S.hrefRegistry(r.hid), 'Sim Registry', 'lk q') + '</td>'; }, v: function () { return ''; } }
+};
+function horseCard(r) {
+  var a = S.horseAge(r.hid, INFO.last_date || new Date().toISOString());
+  return '<a class="rc" href="' + esc(withDates(S.hrefHorse(r.hid))) + '"><div class="pos plain"><b>' + num(r.starts) + '</b><small>' + (r.starts === 1 ? 'start' : 'starts') + '</small></div>' +
+    '<div class="mid"><div class="l1"><span>' + esc(S.tc(r.hname)) + '</span></div><div class="l2"><span>' + (a ? a + 'yo ' : '') + esc(S.sexWord(r.sex, a)) + '</span>' + (r.owner ? '<span>trainer ' + esc(r.owner) + '</span>' : '') + '</div>' +
+    '<div class="l3"><span>last ran ' + S.date(S.dateOfWeek(r.last_week, INFO)) + '</span></div></div><div class="spd none"><b>' + I.next + '</b></div></a>';
+}
+/* trainers that matched, from the races found */
+var TDEFS = {
+  trainer: { h: 'Trainer', l: 1, cell: function (r) { return '<td class="l nm">' + S.lk(withDates(S.hrefTrainer(r.oname), true), esc(r.oname)) + '</td>'; }, v: function (r) { return r.oname.toLowerCase(); } },
+  starts: { h: 'Starts found', cell: function (r) { return '<td>' + num(r.starts) + '</td>'; }, v: function (r) { return r.starts; } },
+  wins: { h: 'Wins', cell: function (r) { return '<td class="b">' + num(r.wins) + '</td>'; }, v: function (r) { return r.wins; } },
+  winp: { h: 'Win %', cell: function (r) { return '<td>' + f1(r.starts ? 100 * r.wins / r.starts : 0) + '</td>'; }, v: function (r) { return r.starts ? r.wins / r.starts : 0; } },
+  horses: { h: 'Horses', cell: function (r) { return '<td class="q">' + num(r.horses) + '</td>'; }, v: function (r) { return r.horses; } },
+  top: { h: 'Top speed', cell: function (r) { return '<td>' + S.chip(r.top) + '</td>'; }, v: function (r) { return r.top; } },
+  last: { h: 'Last ran', l: 1, cell: function (r) { return '<td class="l">' + S.date(r.last) + '</td>'; }, v: function (r) { return r.lastn; } }
+};
+function trainerCard(r) {
+  return '<a class="rc" href="' + esc(withDates(S.hrefTrainer(r.oname), true)) + '"><div class="pos plain"><b>' + num(r.wins) + '</b><small>wins</small></div>' +
+    '<div class="mid"><div class="l1"><span>' + esc(r.oname) + '</span></div><div class="l2"><span>' + S.pl(r.starts, 'start') + ' found</span><span>' + S.pl(r.horses, 'horse') + '</span></div>' +
+    '<div class="l3"><span>last ran ' + S.date(r.last) + '</span></div></div>' + S.spd(r.top, 'top speed') + '</a>';
+}
+function trainersOf(rows) {
+  var by = {}, out = [];
+  rows.forEach(function (r) {
+    var t = by[r.oname]; if (!t) { t = by[r.oname] = { oname: r.oname, starts: 0, wins: 0, h: {}, top: null, last: r.date, lastn: r.racenum }; out.push(t); }
+    t.starts++; if (r.fin === 1) t.wins++; t.h[r.hid] = 1;
+    if (r.sp > 0 && r.sp < 200 && (t.top == null || r.sp > t.top)) t.top = r.sp;
+  });
+  out.forEach(function (t) { t.horses = Object.keys(t.h).length; delete t.h; });
+  return out;
+}
+
+function head() {
+  var phone = S.phone();
+  var title = q ? 'Results for &ldquo;' + esc(q) + '&rdquo;' : 'Search';
+  if (!phone) {
+    return '<section class="home-hero sm"><div class="wrap"><h1>' + title + '</h1>' +
+      (note ? '<p class="lede">Races ' + esc(note) + '.</p>' : '') + '<div id="s-form"></div></div></section>';
+  }
+  return '<section class="m-home"><h1>' + title + '</h1>' + (note ? '<p class="lede">Races ' + esc(note) + '.</p>' : '') + '<div id="s-form"></div></section>';
+}
+function regHits(phone) {
+  var rows = REG && REG.rows ? REG.rows.slice(0, 12) : [];
+  if (!rows.length) return '';
+  var items = rows.map(function (h) {
+    return '<a href="' + esc('/registry?id=' + encodeURIComponent(h.lid)) + '"><span><b>' + esc(S.tc(h.name)) + '</b><small>' + esc([h.born ? (h.born - 1) + ' crop' : '', h.sire ? 'by ' + S.tc(h.sire) : '', h.dsire ? 'out of a ' + S.tc(h.dsire) + ' mare' : ''].filter(Boolean).join(', ')) + '</small></span>' + I.next + '</a>';
+  }).join('');
+  return '<div class="reg-hits"><h3>In the Sim Registry</h3><p class="sub-p" style="margin:0 0 8px">Horses with this name that have no races in the data yet. The Registry shows their family.</p><nav class="qmenu" aria-label="Sim Registry matches">' + items + '</nav></div>';
+}
+
+function render() {
+  S.header({});
+  S.footer(document.getElementById('sdc-foot'), INFO);
+  var phone = S.phone();
+  var body = '';
+  if (ERR) {
+    body = '<p class="err" role="alert">' + esc(ERR) + '</p>';
+  } else if (!R) {
+    body = '<p class="sub-p" role="status">Searching&hellip;</p>';
+  } else if (R.kind === 'horses') {
+    body = '<div id="res"></div>';
+  } else if (R.kind === 'trainers') {
+    body = '<div id="res"></div>';
+  } else {
+    var other = k === 'horse' ? '<a class="lk" href="' + esc(S.hrefSearch('owner', q, { from: from, to: to })) + '">Look for a trainer named &ldquo;' + esc(q) + '&rdquo;</a>'
+      : '<a class="lk" href="' + esc(S.hrefSearch('horse', q, { from: from, to: to })) + '">Look for a horse named &ldquo;' + esc(q) + '&rdquo;</a>';
+    body = '<div class="empty"><p><b>No ' + WHAT[k] + ' matches &ldquo;' + esc(q) + '&rdquo;' + (note ? ' in races ' + esc(note) : '') + '.</b></p>' +
+      '<p style="margin-top:6px">Check the spelling, or use * as a wildcard, for example ' + esc(q.slice(0, 3)) + '*.</p><p style="margin-top:10px">' + other + '</p></div>' + (k === 'horse' ? regHits(phone) : '');
+  }
+  main.innerHTML = head() + (phone ? '<section class="m-sec first">' + body + '</section>' : '<section class="sec last"><div class="wrap">' + body + '</div></section>');
+  S.bigSearch(document.getElementById('s-form'), { k: k, q: q, from: from, to: to, cur: cur });
+  var el = document.getElementById('res');
+  if (el && R.kind === 'horses') {
+    S.races({
+      el: el, id: 'sh', px: 'r', rows: R.rows, defs: HDEFS, defSort: ['last', 'desc'], years: false, ages: false, keys: false, segs: [{ id: 'all', label: 'All' }], noun: 'horses',
+      hay: function (r) { return [S.tc(r.hname), r.owner, r.tag].join(' '); }, card: horseCard,
+      defaultCols: ['horse', 'sex', 'trainer', 'starts', 'last'].concat(S.SITE.registry ? ['reg'] : []), allCols: ['horse', 'sex', 'crop', 'trainer', 'starts', 'last'].concat(S.SITE.registry ? ['reg'] : []),
+      sortOpts: [['last|desc', 'Ran most recently first'], ['starts|desc', 'Most starts first'], ['horse|asc', 'A to Z']],
+      title: num(R.rows.length) + ' horses match', desc: 'The horse that ran most recently first. A name opens that horse&rsquo;s races.',
+      mdesc: 'The horse that ran most recently first. Tap a card for that horse&rsquo;s races.'
+    });
+  } else if (el && R.kind === 'trainers') {
+    S.races({
+      el: el, id: 'st', px: 'r', rows: R.rows, defs: TDEFS, defSort: ['last', 'desc'], years: false, ages: false, keys: false, segs: [{ id: 'all', label: 'All' }], noun: 'trainers',
+      hay: function (r) { return r.oname; }, card: trainerCard,
+      defaultCols: ['trainer', 'starts', 'wins', 'winp', 'horses', 'top', 'last'], allCols: ['trainer', 'starts', 'wins', 'winp', 'horses', 'top', 'last'],
+      sortOpts: [['last|desc', 'Ran most recently first'], ['wins|desc', 'Most wins first'], ['starts|desc', 'Most starts first'], ['trainer|asc', 'A to Z']],
+      title: num(R.rows.length) + ' trainers match', desc: 'The trainer who ran most recently first.' + (R.truncated ? ' Only the newest ' + num(R.found) + ' races were searched, so the counts are partial; a name opens the full page.' : ' Counts are from the races found.'),
+      mdesc: 'The trainer who ran most recently first. Tap a card for that trainer.'
+    });
+  }
+}
+
+function go() {
+  if (!q) { R = null; ERR = 'Type a horse, trainer or race to search for.'; return Promise.resolve(); }
+  if (k === 'race' || /^\d{4,5}\.\d{1,4}$/.test(q)) {
+    if (!/^\d{4,5}\.\d{1,4}$/.test(q)) { ERR = 'A race ID looks like 8618.5303: the race day, a dot, then four digits.'; return Promise.resolve(); }
+    S.forward(S.hrefRace(q)); return null;
+  }
+  if (k === 'horse' && /^\d{5,10}$/.test(q)) { S.forward(withDates(S.hrefHorse(q))); return null; }
+  return S.weeks(from, to).then(function (w) {
+    var base = { name: q, first_week: w.first, last_week: w.last };
+    if (k === 'horse') {
+      return S.searchApi(Object.assign({ kind: 'horse', exact: q.indexOf('*') >= 0, current_owner_only: cur }, base)).then(function (r) {
+        var c = r.candidates || [];
+        if (!c.length && !(r.rows || []).length && q.indexOf('*') < 0) return S.searchApi(Object.assign({ kind: 'horse', exact: false, current_owner_only: cur }, base));
+        return r;
+      }).then(function (r) {
+        var c = r.candidates || [];
+        if (c.length > 1) { R = { kind: 'horses', rows: c }; return; }
+        if (c.length === 1 || (r.rows || []).length) { S.forward(withDates(S.hrefHorse(c.length ? c[0].hid : r.rows[0].hid))); return 'gone'; }
+        R = { kind: 'none' };
+        if (!S.SITE.registry) return;
+        return S.api('/api/reg-search?q=' + encodeURIComponent(q.replace(/\*/g, ''))).then(function (j) { REG = j; }, function () {});
+      });
+    }
+    var ask = function (exact) { return S.searchApi(Object.assign({ kind: 'owner', exact: exact }, base)); };
+    return ask(true).then(function (r) { return (r.rows || []).length || q.indexOf('*') >= 0 ? r : ask(false); }).then(function (r) {
+      var ts = trainersOf(r.rows || []);
+      if (ts.length === 1) { S.forward(withDates(S.hrefTrainer(ts[0].oname), true)); return 'gone'; }
+      R = ts.length ? { kind: 'trainers', rows: ts, truncated: r.truncated, found: (r.rows || []).length } : { kind: 'none' };
+    });
+  });
+}
+
+var t0 = performance.now();
+var p = go();
+if (p === null) return;
+Promise.all([p.catch(function (e) { ERR = e.message; }), S.info()]).then(function (x) {
+  if (x[0] === 'gone') return;
+  INFO = x[1] || {};
+  S.enter('search:' + k + ':' + q.toLowerCase() + ':' + from + ':' + to + (cur ? ':c' : ''), q ? 'Search: ' + q : 'Search');
+  render();
+  document.documentElement.dataset.ready = String(Math.round(performance.now() - t0));
+});
+S.onMode(function () { if (R || ERR) render(); });
+})();
+</script>
+</body>
+</html>

@@ -110,6 +110,12 @@ def make_handler(app):
                         return self._send(app.store.info())
                     if u.path == '/api/tracks':
                         return self._send(app.store.tracks())
+                    if u.path == '/api/form-races':       # the racing form's race picker: one day's stakes races
+                        return self._send(S.form_races(app.store, q.get('date')))
+                    if u.path == '/api/trainer-rating':   # one trainer's rating this year and place among rated trainers
+                        return self._send(S.trainer_rating(app.store, (q.get('name') or '')[:60]))
+                    if u.path == '/api/suggest':          # search as you type: horses and trainers from the race data
+                        return self._send(S.suggest(app.store, q.get('q', ''), q.get('k', 'all') if q.get('k') in ('all', 'horse', 'owner') else 'all'))
                     if u.path == '/api/race-form':
                         try:
                             return self._send(S.race_form(app.store, float(q.get('racenum') or 0)))

@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Trainer - Sim Data Center</title>
+<link rel="preload" href="/sdc/fonts/fira-sans-800.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/sdc/fonts/fira-sans-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/sdc/sdc.css">
+<script src="/sdc/sdc.js"></script>
+</head>
+<body>
+<div id="sdc-top"></div>
+<main id="main" tabindex="-1"><div class="wrap loading" role="status">Loading the trainer&hellip;</div></main>
+<div id="sdc-foot"></div>
+<script>
+(function () {
+'use strict';
+var S = window.SDC, esc = S.esc, num = S.num, money = S.money, sp = S.sp, f1 = S.f1, I = S.I;
+var q = (S.get('name', '') || '').trim().slice(0, 60);
+var main = document.getElementById('main');
+var D = null, C = null, INFO = {}, F = null;
+
+function mount() {
+  S.header({});
+  S.footer(document.getElementById('sdc-foot'), INFO);
+}
+
+/* the current horses table: its own columns, sorted in place */
+var CDEFS = {
+  hname: { h: 'Horse', l: 1, cell: function (c) { return '<td class="l">' + S.horseLink(c.hid, c.hname) + '<span class="sexw">' + esc(c.age) + 'yo ' + esc(S.sexWord(c.sex, c.age)) + '</span></td>'; }, v: function (c) { return String(c.hname); } },
+  last: { h: 'Last ran', l: 1, cell: function (c) { return '<td class="l">' + S.date(c.last_date) + ' at ' + esc(c.last_track) + '<span class="sexw">' + (c.days_since === 0 ? 'today' : S.pl(c.days_since, 'day') + ' ago') + '</span></td>'; }, v: function (c) { return c.last_racenum; } },
+  starts: { h: 'Starts', cell: function (c) { return '<td>' + num(c.starts) + '</td>'; }, v: function (c) { return c.starts; } },
+  wps: { h: 'Win-place-show', cell: function (c) { return '<td><span class="rc">' + S.rec(c) + '</span>' + S.wps({ starts: c.starts, w: c.w, p: c.p, s: c.s }) + '</td>'; }, v: function (c) { return c.w * 1e6 + c.p * 1e3 + c.s; } },
+  win: { h: 'Win %', cell: function (c) { return '<td class="b">' + f1(c.win_pct) + '</td>'; }, v: function (c) { return c.win_pct; } },
+  itm: { h: 'In the money %', cell: function (c) { return '<td>' + f1(c.itm_pct) + '</td>'; }, v: function (c) { return c.itm_pct; } },
+  earn: { h: 'Earned', cell: function (c) { return '<td>' + money(c.earn) + '</td>'; }, v: function (c) { return c.earn; } },
+  avg: { h: 'Avg speed', cell: function (c) { return '<td>' + f1(c.avg_speed) + '</td>'; }, v: function (c) { return c.avg_speed; } },
+  top: { h: 'Top speed', cell: function (c) { return '<td>' + S.chip1(c.top_speed) + '</td>'; }, v: function (c) { return c.top_speed; } },
+  lastsp: { h: 'Last speed', cell: function (c) { return '<td>' + f1(c.last_speed) + '</td>'; }, v: function (c) { return c.last_speed; } },
+  bp: { h: 'BP', cell: function (c) { return '<td class="q">' + num(c.bps) + '</td>'; }, v: function (c) { return c.bps; } }
+};
+var CCOLS = ['hname', 'last', 'starts', 'wps', 'win', 'itm', 'earn', 'avg', 'top', 'lastsp', 'bp'];
+
+function curCard(c) {
+  var mid = '<div class="mid"><div class="l1"><span>' + esc(S.tc(c.hname)) + '</span></div>' +
+    '<div class="l2"><span>' + S.pl(c.starts, 'start') + ' ' + S.rec(c) + '</span><span>' + f1(c.win_pct) + '% wins</span></div>' +
+    '<div class="l3"><span>' + money(c.earn) + '</span><span>ran ' + (c.days_since === 0 ? 'today' : S.pl(c.days_since, 'day') + ' ago') + ' at ' + esc(c.last_track) + '</span></div></div>';
+  return '<a class="rc" href="' + esc(S.hrefHorse(c.hid)) + '"><div class="pos plain"><b>' + esc(c.age) + 'yo</b><small>' + esc(S.sexWord(c.sex, c.age)) + '</small></div>' + mid + S.spd(c.top_speed, 'top speed', true) + '</a>';
+}
+
+var RACES = null, CUR_IDS = {};
+function render() {
+  if (!D) return;
+  mount();
+  var rows = D.rows || [], s = D.summary, phone = S.phone();
+  if (!rows.length || !s) return renderNone();
+  var name = q;
+  for (var i = 0; i < rows.length; i++) if (String(rows[i].oname).toLowerCase() === q.toLowerCase()) { name = rows[i].oname; break; }
+  NAME = name;
+  var ename = esc(name), total = rows.length;
+  var horses = (D.stable || []).length;
+  var lr = rows[0], best = S.bestRow(rows);
+  var year = (INFO.last_date || lr.date || '').slice(0, 4);
+  var nYear = rows.filter(function (r) { return (r.date || '').slice(0, 4) === year; }).length;
+  var segs = [{ id: 'all', label: 'All', count: total }];
+  if (nYear) segs.push({ id: 'year', label: 'This year only', short: 'This year', test: function (r) { return (r.date || '').slice(0, 4) === year; } });
+  segs.push({ id: 'cur', label: 'Current horses only', short: 'Current horses', test: function (r) { return !!CUR_IDS[r.hid]; } });
+  var cols = ['date', 'race', 'horse', 'fin', 'sp', 'post', 'dist', 'surf', 'age', 'type', 'earn', 'bp', 'odds'];
+  var allCols = ['date', 'race', 'horse', 'trainer', 'fin', 'sp', 'post', 'dist', 'surf', 'age', 'type', 'purse', 'cprice', 'earn', 'bp', 'odds', 'racenum'];
+  var cut = D.truncated ? ' Only the newest ' + num(total) + ' are listed.' : '';
+  var racesOpts = {
+    id: 'tr', rows: rows, variant: 'trainer', defaultCols: cols, allCols: allCols, segs: segs, segLabel: 'Which races', segInHead: true, years: false,
+    title: esc(S.poss(name)) + ' races',
+    desc: 'All ' + num(total) + ', newest first' + (total > 100 ? ', 100 to a page' : '') + '. A race name opens that race. A horse name opens that horse&rsquo;s races.' + cut,
+    mdesc: 'All ' + num(total) + ', newest first. Tap a card for the race. Tap an underlined name for that horse&rsquo;s races.' + cut
+  };
+  var bestType = (s.by_type || []).slice().sort(function (a, b) { return (b.max || 0) - (a.max || 0); })[0];
+  var bestHorse = best ? best : (bestType ? { hid: bestType.hid, hname: bestType.hname } : null);
+  var rw = s.recent_wins || {};
+  var winsLast = '<dl class="mini flat">' + ['3 months', '6 months', '9 months', '12 months'].map(function (k) { return '<div><dt>' + k + '</dt><dd>' + num(rw[k] || 0) + '</dd></div>'; }).join('') + '</dl>';
+  var curCount = '<span class="ct" data-curct>' + (C ? num((C.rows || []).length) : '') + '</span>';
+
+  if (!phone) {
+    main.innerHTML = '<section class="hero"><div class="wrap">' +
+      '<p class="kicker"><span class="tag fill">Trainer</span><span>' + esc(S.SITE.name) + '</span></p>' +
+      '<h1' + (name.length > 22 ? ' class="long"' : '') + '>' + ename + '</h1>' + '<p class="trate" data-trate hidden></p>' +
+      '<p class="lede" style="max-width:90ch">' + num(total) + ' starts in the data' + (horses ? ', with ' + S.pl(horses, 'horse') : '') + '. Last ran ' + S.date(lr.date) + ' at ' + esc(lr.track) + ', race ' + esc(lr.race_no) + ', with ' + S.horseLink(lr.hid, lr.hname) + '.</p>' +
+      '<dl class="score">' + S.scoreCells(s, bestHorse ? S.horseLink(bestHorse.hid, bestHorse.hname) + (best ? S.raceLink(best, esc(S.raceName(best)) + ', ' + S.date(best.date), 'lk q') : '') : '') + '</dl>' +
+      '</div></section>' +
+      '<div class="jumpbar"><div class="wrap"><nav class="jump" aria-label="On this page"><span class="jump-label">On this page</span>' +
+      '<a href="#splits" aria-current="true">Speed and splits</a><a href="#current" data-curjump>Current horses ' + curCount + '</a>' +
+      '<a href="#races">Races <span class="ct">' + num(total) + '</span></a></nav></div></div>' +
+      '<section class="sec" id="splits"><div class="wrap">' +
+      '<div class="sec-head"><div><h2>' + esc(S.poss(name)) + ' speed and splits</h2><p>The whole stable: how often it ran fast, and how it did by surface, distance, class and layoff.</p></div></div>' +
+      '<div class="sgrid"><div class="scard"><h3>How often the stable reached a speed</h3>' + S.meters(s) +
+      '<div class="gap"></div><h3>Wins in the last</h3>' + winsLast +
+      '<dl class="mini"><div><dt>Best single race</dt><dd>' + money(s.best_earn) + '</dd></div><div><dt>Lifetime BP</dt><dd>' + num(s.bp_total) + '</dd></div></dl></div>' +
+      '<div><h3>By surface and distance</h3>' + S.byTypeTable(s, true) + '</div></div>' +
+      '<div class="split2"><div><h3>By class</h3>' + S.byClassTable(s) + '</div><div><h3>By layoff</h3>' + S.byLayoffTable(s) + '</div></div>' +
+      '</div></section>' +
+      '<section class="sec" id="current"><div class="wrap" id="cur-in"></div></section>' +
+      '<section class="sec last" id="races"><div class="wrap" id="races-in"></div></section>';
+  } else {
+    main.innerHTML = '<section class="m-hero pb">' +
+      '<p class="kicker"><span class="tag fill">Trainer</span><span>' + S.pl(total, 'start') + (horses ? ', ' + S.pl(horses, 'horse') : '') + '</span></p>' +
+      '<h1' + (name.length > 16 ? ' class="long"' : '') + '>' + ename + '</h1>' + '<p class="trate" data-trate hidden></p>' +
+      S.ringrow(s) + S.tiles4(s, bestHorse ? esc(S.tc(bestHorse.hname)) : '') + '</section>' +
+      '<nav class="m-jump" aria-label="On this page"><a href="#current" aria-current="true" data-curjump>Current horses ' + curCount + '</a>' +
+      '<a href="#races">Races <span class="ct">' + num(total) + '</span></a><a href="#splits">Speed and splits</a></nav>' +
+      '<section class="m-sec first" id="current"><div id="cur-in"></div></section>' +
+      '<section class="m-sec" id="races"><div id="races-in"></div></section>' +
+      '<section class="m-sec" id="splits"><h2>' + esc(S.poss(name)) + ' speed and splits</h2>' +
+      '<h3 class="tight">By surface and distance</h3>' + S.mByType(s) +
+      '<div class="scard"><h3>How often the stable reached a speed</h3>' + S.meters(s) + '<div class="gap"></div><h3>Wins in the last</h3>' + winsLast + '</div>' +
+      '<h3>By class</h3>' + S.mByClass(s) + '<h3>By layoff</h3>' + S.mByLayoff(s) + '</section>';
+  }
+  fillRating();
+  racesOpts.el = document.getElementById('races-in');
+  RACES = S.races(racesOpts);
+  S.watchJump(main.querySelector('.jump, .m-jump'));
+  fillCurrent();
+}
+
+/* the current horses: a table of 100 at a time on a wide screen, cards on a phone */
+var NAME = '';
+function fillCurrent() {
+  var box = document.getElementById('cur-in');
+  if (!box) return;
+  var phone = S.phone(), name = NAME;
+  var head = phone ? '<h2>' + esc(S.poss(name)) + ' current horses</h2>' : '<div class="sec-head"><div><h2>' + esc(S.poss(name)) + ' current horses</h2>';
+  if (!C) {
+    box.innerHTML = head + (phone ? '' : '</div></div>') + '<p class="sub-p" role="status" style="margin-top:8px">Loading the horses that ran in the last 180 days&hellip;</p>';
+    return;
+  }
+  var cur = C.rows || [], ct = C.current ? C.current.totals : null, ci = C.current || {};
+  CUR_IDS = {}; cur.forEach(function (c) { CUR_IDS[c.hid] = 1; });
+  document.querySelectorAll('[data-curct]').forEach(function (x) { x.textContent = num(cur.length); });
+  if (!cur.length || !ct) {
+    box.innerHTML = head + (phone ? '' : '</div></div>') + '<p class="sub-p" style="margin-top:8px">' + (C.failed ? 'The current horses did not load. Reload the page to try again.' : 'None of this trainer&rsquo;s horses ran in the last 180 days.') + '</p>';
+    if (RACES) RACES.hideSeg('cur');
+    return;
+  }
+  if (RACES) RACES.redraw();
+  var cn = Math.max(phone ? 6 : 100, parseInt(S.get('cn', ''), 10) || 0);
+  if (!phone) {
+    var ages = (ct.by_age || []).filter(function (b) { return b.horses; }).map(function (b) { return b.horses + ' ' + esc(b.label); }).join(', ');
+    var csKey = S.get('cs', 'last'), csDir = S.get('cd', 'desc');
+    if (!CDEFS[csKey]) csKey = 'last';
+    if (csDir !== 'asc') csDir = 'desc';
+    box.innerHTML = head + '<p>The ' + (ct.horses === 1 ? 'one horse' : num(ct.horses) + ' horses') + ' that ran in the last ' + num(ci.days) + ' days, most recent runner first. The figures are for ' + esc(ci.year) + '.</p></div></div>' +
+      '<dl class="sum"><div><dt>Current horses</dt><dd>' + num(ct.horses) + '<small>' + ages + '</small></dd></div>' +
+      '<div><dt>Ran in the last 30 days</dt><dd>' + num(ct.ran_30) + '<small>' + num(ct.ran_60) + ' in the last 60</small></dd></div>' +
+      '<div><dt>Starts in ' + esc(ci.year) + '</dt><dd>' + num(ct.starts) + '</dd></div>' +
+      '<div><dt>Wins</dt><dd>' + num(ct.wins) + '<small>' + f1(ct.win_pct) + '%</small></dd></div>' +
+      '<div><dt>Earned</dt><dd>' + money(ct.earn) + '</dd></div><div><dt>BP</dt><dd>' + num(ct.bps) + '</dd></div></dl>' +
+      '<div id="curtbl"></div><div class="more" id="curmore"></div>';
+    var drawCur = function (focusKey) {
+      var t = document.getElementById('curtbl');
+      var v = csKey === 'last' && csDir === 'desc' ? cur : S.sortRows(cur, csKey, csDir, CDEFS);
+      t.innerHTML = currentTable(v.slice(0, cn), csKey, csDir);
+      S.wireSort(t, function (k) {
+        csDir = k === csKey ? (csDir === 'asc' ? 'desc' : 'asc') : (k === 'hname' ? 'asc' : 'desc'); csKey = k;
+        S.setParams({ cs: csKey === 'last' ? '' : csKey, cd: csDir === 'desc' ? '' : csDir });
+        drawCur(k);
+      });
+      if (focusKey) { var b = t.querySelector('button.th[data-sort="' + focusKey + '"]'); if (b) b.focus(); }
+      moreBtn(cur.length, function () { drawCur(); }, function () { return t.querySelectorAll('tbody tr')[cn - 100]; });
+    };
+    drawCur();
+  } else {
+    box.innerHTML = head + '<p class="sub-p">The ' + num(ct.horses) + ' that ran in the last ' + num(ci.days) + ' days, most recent runner first. In ' + esc(ci.year) + ': ' + S.pl(ct.starts, 'start') + ', ' + S.pl(ct.wins, 'win') + ', ' + money(ct.earn) + '. Tap a card for that horse&rsquo;s races.</p>' +
+      '<div class="cards" id="curcards"></div><div class="more" id="curmore"></div>';
+    var drawCards = function () {
+      var c = document.getElementById('curcards');
+      c.innerHTML = cur.slice(0, cn).map(curCard).join('');
+      moreBtn(cur.length, drawCards, function () { return c.querySelectorAll('a.rc')[Math.max(0, cn - 100)]; });
+    };
+    drawCards();
+  }
+  function moreBtn(n, redraw, firstNew) {
+    var m = document.getElementById('curmore'), left = n - Math.min(cn, n);
+    m.innerHTML = left > 0 ? '<button class="btn' + (phone ? ' block' : '') + '" type="button">Show more (' + num(left) + ' left)</button>' : '';
+    var b = m.querySelector('button');
+    if (b) b.addEventListener('click', function () {
+      cn += 100; S.setParams({ cn: cn }); redraw();
+      var t = firstNew(); if (t) { var a = t.matches('a') ? t : t.querySelector('a'); if (a) a.focus({ preventScroll: true }); }
+    });
+  }
+}
+
+function currentTable(v, sKey, sDir) {
+  return '<div class="tscroll"><table class="t rt">' + S.thead(CCOLS, CDEFS, sKey, sDir) + '<tbody>' + v.map(function (c) {
+    return '<tr>' + CCOLS.map(function (k) {
+      var td = CDEFS[k].cell(c);
+      return k === sKey ? td.replace(/^<td( class=")?/, function (m, x) { return x ? '<td class="sorted ' : '<td class="sorted"'; }) : td;
+    }).join('') + '</tr>';
+  }).join('') + '</tbody></table></div>';
+}
+
+function renderNone() {
+  var body = '<p class="kicker"><span class="tag fill">Trainer</span></p><h1' + (q.length > 22 ? ' class="long"' : '') + '>' + esc(q || 'No trainer') + '</h1>' +
+    '<p class="lede">' + (q && F && F.on ? 'This trainer has no start in races ' + esc(F.note) + '.' : q ? 'No trainer by this name has a start in the race data (' + esc(S.rangeText(INFO).replace(/^Race data /, '')) + '). Check the spelling, or search for a horse they trained with the box at the top.'
+      : 'Open a trainer from a horse or a race, or search with the box at the top.') + '</p>';
+  main.innerHTML = S.phone() ? '<section class="m-hero pb">' + body + '</section>' : '<section class="hero"><div class="wrap">' + body + '</div></section>';
+}
+
+if (!q) {
+  S.enter('trainer:', 'Trainer not found');
+  mount();
+  S.info().then(function (i) { INFO = i || {}; renderNone(); });
+  return;
+}
+/* this year's Trainer Rating and place, from the Trainer Rankings list; asked for once, shown on every redraw */
+var TR = null;
+function fillRating() {
+  var el = document.querySelector('[data-trate]');
+  if (!el || !TR || !TR.found) return;
+  var lk = esc(S.hrefList('trainer-rankings'));
+  if (TR.rating == null) {
+    el.innerHTML = '<a href="' + lk + '">' + esc(TR.year) + ' Trainer Rating</a>: not rated yet, ' + num(TR.starts) + ' of the ' + num(TR.rating_min) + ' starts needed this year.';
+  } else {
+    var L = S.RATE_LABELS, p = TR.parts || {};
+    var tip = Object.keys(L).filter(function (k) { return p[k] != null; }).map(function (k) { return L[k] + ' ' + p[k]; }).join(', ');
+    el.innerHTML = '<a href="' + lk + '" title="' + esc(tip) + '"><span class="tlab">' + esc(TR.year) + ' Trainer Rating</span><b>' + f1(TR.rating) + '</b></a>' +
+      '<span>' + S.ordn(TR.place) + ' of ' + num(TR.rated) + ' rated trainers</span>';
+  }
+  el.hidden = false;
+}
+mount();
+var t0 = performance.now();
+F = S.pageFilter(true);
+S.filterWeeks(F).then(function (w) {
+  return Promise.all([S.searchApi({ kind: 'owner', name: q, first_week: w.first, last_week: w.last }), S.info()]);
+}).then(function (x) {
+  D = x[0]; INFO = x[1] || {};
+  var nm = q;
+  (D.rows || []).some(function (r) { if (String(r.oname).toLowerCase() === q.toLowerCase()) { nm = r.oname; return true; } return false; });
+  S.enter('trainer:' + q.toLowerCase(), nm);
+  render();
+  S.filterBar(F);
+  document.documentElement.dataset.ready = String(Math.round(performance.now() - t0));
+  if ((D.rows || []).length) S.api('/api/trainer-rating?name=' + encodeURIComponent(nm)).then(function (r) { TR = r; fillRating(); }, function () {});
+  /* the current horses come second: the app answers one request at a time, and for a big stable this list is the slow one */
+  if (!(D.rows || []).length) return;
+  S.api('/api/current-horses', { name: q }).then(function (c) { C = c || { rows: [] }; }, function () { C = { rows: [], failed: true }; }).then(function () {
+    fillCurrent();
+    document.documentElement.dataset.current = String(Math.round(performance.now() - t0));
+  });
+}).catch(function (e) {
+  S.enter('trainer:' + q.toLowerCase(), q);
+  mount();
+  main.innerHTML = '<div class="wrap err" role="alert"><h1 style="font-size:28px;margin-bottom:8px">This trainer did not load</h1><p>' + esc(e.message) + '</p></div>';
+});
+S.onMode(function () { render(); S.filterBar(F); });
+})();
+</script>
+</body>
+</html>

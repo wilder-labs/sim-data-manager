@@ -85,3 +85,31 @@ class TrainerRating(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class GameRating(unittest.TestCase):
+    """The Trainer Rating for every trainer in the game (Trainer Rankings list)."""
+
+    def tally(self, n, w, field=10, earn=6000, sp=0):
+        return dict(starts=n, w=w, i3=min(n, w * 3), t5=min(n, w * 4), xw=n / field, xi=3.0 * n / field, x5=5.0 * n / field, earn=earn * n, sp=sp)
+
+    def test_weights_add_to_100_and_no_size_credit(self):
+        self.assertEqual(sum(TR.GAME_WEIGHTS.values()), 100)
+        r, parts = TR.score(self.tally(200, 40), 40, TR.GAME)
+        self.assertNotIn('vol', parts)
+        big, _ = TR.score(self.tally(2000, 400), 40, TR.GAME)      # ten times the barn, same rates
+        self.assertAlmostEqual(r, big, delta=3)                   # running more horses doesn't buy rating
+
+    def test_start_mark_is_two_a_week(self):
+        self.assertEqual(TR.score(self.tally(79, 10), 40, TR.GAME), (None, None))
+        self.assertIsNotNone(TR.score(self.tally(80, 10), 40, TR.GAME)[0])
+
+    def test_better_trainer_rates_higher_and_top_is_not_capped_flat(self):
+        avg = TR.score(self.tally(200, 20), 40, TR.GAME)[0]
+        good = TR.score(self.tally(200, 50), 40, TR.GAME)[0]
+        great = TR.score(self.tally(200, 70, earn=20000, sp=0.04 * 200), 40, TR.GAME)[0]
+        self.assertTrue(avg < good < great <= 100)
+
+    def test_residency_rating_is_unchanged(self):
+        a = self.tally(400, 60)
+        self.assertEqual(TR.score(a, 4), TR.score(a, 4, TR.RESIDENCY))

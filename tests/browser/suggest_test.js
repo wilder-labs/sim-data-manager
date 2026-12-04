@@ -1,0 +1,45 @@
+// Search as you type, in a real browser: header list, arrow keys and Enter, plain Enter, the home search's trainer list,
+// the race tab, and the phone sheet. Uses a running copy with real data (Orkan Pit Crew, alabasta0).
+//   NODE_PATH=$(npm root -g) node tests/browser/suggest_test.js [base]
+const { chromium } = require('playwright');
+const B = process.argv[2] || 'http://127.0.0.1:8099';
+let bad = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) bad++; };
+(async () => { const b = await chromium.launch(); const errs = [];
+  let c = await b.newContext({ viewport: { width: 1440, height: 900 } }); let p = await c.newPage(); p.on('pageerror', e => errs.push(String(e)));
+  const ready = () => p.waitForFunction(() => document.documentElement.dataset.ready, null, { timeout: 30000 });
+  await p.goto(B + '/race?id=8618.5303'); await ready();
+  await p.click('#sdc-search input'); await p.keyboard.type('orkan pi', { delay: 40 });
+  await p.waitForSelector('#sdc-sres:not([hidden]) a');
+  const names = await p.$$eval('#sdc-sres a b', x => x.map(e => e.textContent));
+  ok(names.includes('Orkan Pit Crew'), 'header list has Orkan Pit Crew');
+  ok(names.slice().sort().join() === names.join(), 'horses A to Z');
+  const idx = names.indexOf('Orkan Pit Crew');
+  for (let i = 0; i <= idx; i++) await p.keyboard.press('ArrowDown');
+  await Promise.all([p.waitForNavigation(), p.keyboard.press('Enter')]); await ready();
+  ok(p.url() === B + '/horse?id=2100009107', 'arrow keys and Enter open the horse');
+  await Promise.all([p.waitForNavigation(), p.goBack()]); await ready();
+  ok(p.url() === B + '/race?id=8618.5303', 'one Back returns to the race');
+  await p.click('#sdc-search input'); await p.keyboard.type('orkan pit crew', { delay: 20 }); await p.waitForTimeout(500);
+  await Promise.all([p.waitForNavigation(), p.keyboard.press('Enter')]); await ready();
+  ok(p.url() === B + '/horse?id=2100009107', 'Enter with nothing picked still runs the search');
+  await p.click('#sdc-search input'); await p.keyboard.type('orkan', { delay: 20 }); await p.waitForSelector('#sdc-sres:not([hidden])');
+  await p.keyboard.press('Escape'); ok(await p.$eval('#sdc-sres', e => e.hidden), 'Escape closes the list');
+  await c.close();
+  await new Promise(r => setTimeout(r, 1500));
+  c = await b.newContext({ viewport: { width: 1440, height: 900 } }); p = await c.newPage(); p.on('pageerror', e => errs.push(String(e)));
+  await p.goto(B + '/'); await p.waitForFunction(() => document.documentElement.dataset.ready);
+  await p.click('.bigsearch [data-k=owner]'); await p.keyboard.type('alabas', { delay: 40 });
+  await p.waitForSelector('.bigsearch .sres:not([hidden]) a'); await p.waitForTimeout(200);
+  const tr = await p.$$eval('.bigsearch .sres a b', x => x.map(e => e.textContent));
+  ok(tr.includes('alabasta0') && !(await p.$('.bigsearch .sres .ghd:first-child + a[href^="/horse"]')), 'Trainer tab lists only trainers');
+  await p.click('.bigsearch [data-k=race]'); await p.waitForTimeout(400);
+  ok(await p.$eval('.bigsearch .sres', e => e.hidden), 'Race tab shows no list');
+  await c.close();
+  c = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }); p = await c.newPage(); p.on('pageerror', e => errs.push(String(e)));
+  await p.goto(B + '/horse?id=2100009107'); await p.waitForFunction(() => document.documentElement.dataset.ready);
+  await p.click('#sdc-mtab-search'); await p.keyboard.type('curlin', { delay: 40 });
+  await p.waitForSelector('.sheet .sres:not([hidden]) a');
+  ok((await p.$$('.sheet .sres a')).length > 3, 'phone sheet lists horses and trainers');
+  ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll on the phone');
+  ok(!errs.length, 'no script errors ' + errs.join(' | '));
+  console.log(bad ? bad + ' FAILED' : 'ALL PASSED'); await b.close(); process.exit(bad ? 1 : 0); })();

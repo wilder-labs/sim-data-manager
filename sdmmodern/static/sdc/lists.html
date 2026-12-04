@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Quick lists - Sim Data Center</title>
+<link rel="preload" href="/sdc/fonts/fira-sans-800.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/sdc/fonts/fira-sans-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/sdc/sdc.css">
+<script src="/sdc/sdc.js"></script>
+</head>
+<body>
+<div id="sdc-top"></div>
+<main id="main" tabindex="-1"><div class="wrap loading" role="status">Loading the list&hellip;</div></main>
+<div id="sdc-foot"></div>
+<script>
+(function () {
+'use strict';
+var S = window.SDC, esc = S.esc, num = S.num, money = S.money, sp = S.sp, f1 = S.f1, pl = S.pl, I = S.I;
+var main = document.getElementById('main');
+var slug = location.pathname.replace(/^\/lists\/?/, '').replace(/\/$/, '');
+var INFO = {}, H = null, D = null;
+
+/* the five lists: where each one's data comes from (the body must match the server's kept answer byte for byte) */
+var LISTS = {
+  'best-speeds': { name: 'Best speeds, last 30 days', api: '/api/best-speeds', body: { two_yo: false, three_yo: false, graded: false } },
+  'stakes': { name: 'Stakes races this year', api: '/api/stakes-year', body: {} },
+  'first-starters': { name: 'First-time starters this year', api: '/api/first-time-starters', body: {} },
+  'trainer-rankings': { name: 'Trainer rankings this year', api: '/api/owner-rankings', body: {} },
+  'new-trainer': { name: 'First time for a new trainer', api: '/api/owner-changes', body: { first_week: '', last_week: '', two_yo: false, three_yo: false, graded: false, no_cpu: true } }
+};
+var L = LISTS[slug];
+
+/* ---- small pieces */
+function cell(dt, dd, x) { return '<div><dt>' + dt + '</dt><dd>' + dd + '</dd><p class="x">' + (x || '') + '</p></div>'; }
+function tile(dt, dd, x) { return '<div class="tile"><dt>' + dt + '</dt><dd>' + dd + '</dd><p class="x">' + (x || '') + '</p></div>'; }
+/* a small table: heads [[label, left]], rows of cell html (already escaped) */
+function board(title, heads, rows, note) {
+  if (!rows.length) return '';
+  return '<div><h3>' + title + '</h3><div class="tscroll"><table class="t tight"><thead><tr>' + heads.map(function (h) { return '<th scope="col"' + (h[1] ? ' class="l"' : '') + '>' + h[0] + '</th>'; }).join('') + '</tr></thead><tbody>' +
+    rows.map(function (r) { return '<tr>' + r.map(function (c, i) { return '<td' + (heads[i][1] ? ' class="l"' : '') + '>' + c + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>' +
+    (note ? '<p class="fine">' + note + '</p>' : '') + '</div>';
+}
+/* "fastest in each group": the answer's cats list, split at each group heading */
+function catBoards(cats) {
+  var out = [], cur = null;
+  (cats || []).forEach(function (c) {
+    if (c.group) { cur = { g: c.group, rows: [] }; out.push(cur); return; }
+    if (!cur) { cur = { g: 'All', rows: [] }; out.push(cur); }
+    cur.rows.push([esc(c.label), c.hid ? S.horseLink(c.hid, c.hname, 'lk') : '<span class="q">none</span>', c.sp == null ? '' : S.chip(c.sp), c.date ? S.date(c.date) : '']);
+  });
+  return out.map(function (b) { return board(esc(b.g), [['Group', 1], ['Horse', 1], ['Speed'], ['Date', 1]], b.rows); }).join('');
+}
+function trainerBoard(title, list, cols, note) {
+  return board(title, [['#'], ['Trainer', 1]].concat(cols.map(function (c) { return [c[0]]; })),
+    (list || []).map(function (x, i) { return [String(i + 1), S.trainerLink(x.oname || x.owner, 'lk')].concat(cols.map(function (c) { return c[1](x); })); }), note);
+}
+function horseBoard(title, list, cols) {
+  return board(title, [['#'], ['Horse', 1]].concat(cols.map(function (c) { return [c[0], c[2]]; })),
+    (list || []).map(function (x, i) { return [String(i + 1), S.horseLink(x.hid, x.hname, 'lk')].concat(cols.map(function (c) { return c[1](x); })); }));
+}
+var pct = function (v) { return v == null ? '' : f1(v) + '%'; };
+var sgn = function (v) { return v == null ? '' : (v >= 0 ? '+' : '') + f1(v); };
+
+/* ---- the page frame: header, the list's own top, the list, then the extra tables */
+function frame(o) {
+  var phone = S.phone();
+  var long = L.name.length > 22 ? ' class="long"' : '';
+  if (!phone) {
+    main.innerHTML = '<section class="hero plain"><div class="wrap">' +
+      '<p class="kicker"><span class="tag fill">Quick list</span><span>' + esc(S.SITE.name) + '</span></p>' +
+      '<h1' + long + '>' + esc(L.name) + '</h1><p class="lede" style="max-width:100ch">' + o.lede + '</p>' +
+      (o.score ? '<dl class="score">' + o.score + '</dl>' : '') + '</div></section>' +
+      '<section class="sec"><div class="wrap listgrid"><div>' + S.quickMenu(H, slug, 'Other quick lists') + '</div><div>' +
+      (o.first ? '<div id="first-in"></div><div style="height:44px"></div>' : '') + '<div id="list-in"></div></div></div></section>' +
+      (o.boards ? '<section class="sec last" id="more"><div class="wrap"><div class="sec-head"><div><h2>' + o.boardsTitle + '</h2>' + (o.boardsNote ? '<p>' + o.boardsNote + '</p>' : '') + '</div></div><div class="boards">' + o.boards + '</div></div></section>' : '<div style="height:40px"></div>');
+  } else {
+    main.innerHTML = '<section class="m-hero pb"><p class="kicker"><span class="tag fill">Quick list</span></p><h1' + (L.name.length > 16 ? ' class="long"' : '') + '>' + esc(L.name) + '</h1>' +
+      '<p class="lede">' + o.lede + '</p>' + (o.tiles ? '<dl class="tiles">' + o.tiles + '</dl>' : '') + '</section>' +
+      (o.first ? '<section class="m-sec first" id="first-in"></section>' : '') +
+      '<section class="m-sec' + (o.first ? '' : ' first') + '" id="list-in"></section>' +
+      (o.boards ? '<section class="m-sec" id="more"><h2>' + o.boardsTitle + '</h2>' + (o.boardsNote ? '<p class="sub-p">' + o.boardsNote + '</p>' : '') + '<div class="boards">' + o.boards + '</div></section>' : '');
+  }
+}
+
+/* ---- each list */
+var DRAW = {};
+
+DRAW['best-speeds'] = function () {
+  var s = D.speeds || {}, rows = D.rows || [];
+  var span = S.date(s.first_date) + ' to ' + S.date(s.last_date);
+  frame({
+    lede: span + ', counted back from the newest race in the data. Each horse appears once, with its fastest race in those days. ' + num(s.horses) + ' horses ran' + (D.truncated ? '; the fastest ' + num(rows.length) + ' are listed.' : '.'),
+    score: cell('Horses that ran', num(s.horses), span) + cell('Fastest', sp(s.top), rows[0] ? S.horseLink(rows[0].hid, rows[0].hname) : '') + cell('Listed', num(rows.length), 'fastest first'),
+    tiles: tile('Horses that ran', num(s.horses)) + tile('Fastest', sp(s.top), rows[0] ? esc(S.tc(rows[0].hname)) : ''),
+    boardsTitle: 'Fastest in each group', boardsNote: 'Male includes geldings. Age is worked out from the horse ID and the race date.', boards: catBoards(s.cats)
+  });
+  S.races({
+    el: document.getElementById('list-in'), id: 'bs', rows: rows, variant: 'list', defSort: ['rk', 'asc'], years: false,
+    defaultCols: ['rk', 'horse', 'trainer', 'sp', 'fin', 'date', 'race', 'dist', 'surf', 'age', 'type'],
+    allCols: ['rk', 'horse', 'trainer', 'sp', 'fin', 'date', 'race', 'post', 'dist', 'surf', 'age', 'type', 'purse', 'cprice', 'earn', 'bp', 'odds', 'racenum'],
+    segs: [{ id: 'all', label: 'All' }], noun: 'horses',
+    sortOpts: [['rk|asc', 'Fastest first'], ['date|desc', 'Newest first'], ['fin|asc', 'Best finish first'], ['earn|desc', 'Most earned first']],
+    title: 'The list', desc: num(rows.length) + ' horses, fastest first, 100 to a page. A name opens the horse or trainer; a race opens the race.',
+    mdesc: num(rows.length) + ' horses, fastest first. Tap a card for the race, or a name for the horse or trainer.'
+  });
+};
+
+DRAW['stakes'] = function () {
+  var g = D.graded || {}, st = D.stats || {}, T = st.total || {}, rows = D.rows || [];
+  rows.forEach(function (r) { if (r.fin == null) r.fin = 1; });
+  var span = S.date(g.first_date) + ' to ' + S.date(g.last_date);
+  var byG = {}; (g.by_grade || []).forEach(function (x) { byG[x.grade] = x.races; });
+  var GR = { GI: 'Grade 1', G2: 'Grade 2', G3: 'Grade 3', Stk: 'Ungraded' };
+  var segs = [{ id: 'all', label: 'All', count: rows.length }].concat(['GI', 'G2', 'G3', 'Stk'].filter(function (k) { return byG[k]; }).map(function (k) {
+    return { id: k.toLowerCase(), label: GR[k], count: byG[k], test: function (r) { return r.restr === k || (k === 'GI' && r.restr === 'G1'); } };
+  }));
+  var defs = Object.assign({}, S.COLS, { horse: Object.assign({}, S.COLS.horse, { h: 'Winner' }), sp: Object.assign({}, S.COLS.sp, { h: 'Winning speed' }) });
+  var cls = function (title, list) { return board(title, [['', 1], ['Races'], ['Field'], ['Avg'], ['Top']], (list || []).map(function (x) { return [esc(x.label), num(x.races), x.field == null ? '' : f1(x.field), f1(x.avg), S.chip(x.top)]; })); };
+  frame({
+    lede: span + '. One row per stakes race, with the winner. ' + num(rows.length) + ' races' + (D.truncated ? ' (the list is cut off)' : '') + '. Avg and Top below are winning speeds; Field is the average number of runners.',
+    score: cell('Stakes races', num(T.races), span) + cell('Purses', money(T.purse), money(st.total_paid) + ' paid to 1st to 5th') + cell('Average winning speed', f1(T.avg), '') + cell('Fastest winner', sp(T.top), st.fastest && st.fastest[0] ? S.horseLink(st.fastest[0].hid, st.fastest[0].hname) : ''),
+    tiles: tile('Stakes races', num(T.races)) + tile('Purses', money(T.purse)) + tile('Avg winning speed', f1(T.avg)) + tile('Fastest winner', sp(T.top)),
+    boardsTitle: 'Stakes this year, cut different ways',
+    boards: cls('By class', st.by_class) + cls('By age', st.by_age) + cls('By distance', st.by_dist) + cls('By surface', st.by_surface) + cls('Surface and distance', st.by_surf_dist) + cls('Busiest tracks', st.by_track) +
+      board('Ten fastest winners', [['#'], ['Horse', 1], ['Speed'], ['Race', 1]], (st.fastest || []).map(function (x, i) {
+        return [String(i + 1), S.horseLink(x.hid, x.hname, 'lk'), S.chip(x.sp), S.lk(S.hrefRace(x.racenum), esc(x.cls + ' ' + x.track + ' race ' + x.race_no + ', ' + S.date(x.date)), 'lk q')];
+      })) +
+      trainerBoard('Top trainers by stakes earnings', st.earn_owners, [['Wins', function (x) { return num(x.wins); }], ['Earned', function (x) { return money(x.earn); }]]) +
+      horseBoard('Top horses by stakes earnings', st.earn_horses, [['Wins', function (x) { return num(x.wins); }], ['Earned', function (x) { return money(x.earn); }]]) +
+      trainerBoard('Top trainers by stakes wins', st.owners, [['Wins', function (x) { return num(x.wins); }], ['Graded', function (x) { return num(x.g); }]])
+  });
+  S.races({
+    el: document.getElementById('list-in'), id: 'sk', rows: rows, variant: 'list', defs: defs, years: false, ages: false, segs: segs, segLabel: 'Which stakes', segInHead: false, noun: 'races',
+    defaultCols: ['date', 'race', 'type', 'horse', 'trainer', 'sp', 'dist', 'surf', 'purse'],
+    allCols: ['date', 'race', 'type', 'horse', 'trainer', 'sp', 'dist', 'surf', 'age', 'purse', 'racenum'],
+    sortOpts: [['date|desc', 'Newest first'], ['date|asc', 'Oldest first'], ['sp|desc', 'Fastest winner first'], ['purse|desc', 'Biggest purse first']],
+    title: 'The races', desc: 'Newest first, 100 to a page. A race opens the race; the winner opens that horse.',
+    mdesc: 'Newest first. Tap a card for the race, or a name for the winner or trainer.'
+  });
+};
+
+DRAW['first-starters'] = function () {
+  var d = D.debuts || {}, S2 = d.stats || {}, T = S2.total || {}, LD = d.leaders || {}, rows = D.rows || [];
+  var span = S.date(d.first_date) + ' to ' + S.date(d.last_date);
+  var grp = function (title, list) { return board(title, [['', 1], ['Debuts'], ['Win %'], ['Earned'], ['Avg'], ['Top']], (list || []).map(function (x) { return [esc(x.label), num(x.debuts), pct(x.win_pct), money(x.earn), f1(x.avg), S.chip(x.top)]; })); };
+  var lead = function (title, list, cols) { return trainerBoard(title, list, cols); };
+  var n = function (k) { return function (x) { return num(x[k]); }; };
+  frame({
+    lede: span + '. Horses whose first race ever was this year, each with its debut. ' + num(d.count) + ' debuts' + (D.truncated ? '; the fastest ' + num(rows.length) + ' are listed' : '') + '. The figures cover all ' + num(d.count) + '.',
+    score: cell('Debuts', num(T.debuts), span) + cell('Won first time out', num(T.wins), pct(T.win_pct) + ' of them') + cell('In the money', pct(T.itm_pct), '') +
+      cell('Earned in debuts', money(T.earn), money(T.debuts ? T.earn / T.debuts : 0) + ' per debut') + cell('Average speed', f1(T.avg), 'top ' + f1(T.top)),
+    tiles: tile('Debuts', num(T.debuts)) + tile('Won', pct(T.win_pct), num(T.wins) + ' wins') + tile('In the money', pct(T.itm_pct)) + tile('Per debut', money(T.debuts ? T.earn / T.debuts : 0)),
+    boardsTitle: 'Debuts this year, cut different ways', boardsNote: 'Avg and Top are speed figures. Sprint is under 8 furlongs, Route is 8 to under 12, Long is 12 and up. Trainer tables leave out the computer-run stables (names starting with *).',
+    boards: grp('By age', S2.by_age) + grp('By sex', S2.by_sex) + grp('By surface', S2.by_surface) + grp('By distance', S2.by_dist) + grp('By class of race', S2.by_class) + grp('Busiest tracks', S2.by_track) +
+      catBoards(S2.cats) +
+      lead('Most debuts', LD.most_debuts, [['Debuts', n('debuts')], ['Wins', n('wins')]]) +
+      lead('Most debut wins', LD.most_wins, [['Wins', n('wins')], ['Debuts', n('debuts')]]) +
+      lead('Best earnings per debut (' + esc(LD.min_trainer) + ' or more)', LD.best_earn, [['Per debut', function (x) { return money(x.per); }], ['Debuts', n('debuts')]]) +
+      lead('Fastest average debut (' + esc(LD.min_trainer) + ' or more)', LD.best_speed, [['Avg', function (x) { return f1(x.avg); }], ['Debuts', n('debuts')]]) +
+      lead('Most earned in debuts', LD.most_earned, [['Earned', function (x) { return money(x.earn); }], ['Wins', n('wins')]])
+  });
+  S.races({
+    el: document.getElementById('list-in'), id: 'fs', rows: rows, variant: 'list', defSort: ['rk', 'asc'], years: false, segs: [{ id: 'all', label: 'All' }], noun: 'debuts',
+    defaultCols: ['rk', 'horse', 'trainer', 'sp', 'fin', 'date', 'race', 'dist', 'surf', 'age', 'type', 'earn'],
+    allCols: ['rk', 'horse', 'trainer', 'sp', 'fin', 'date', 'race', 'post', 'dist', 'surf', 'age', 'type', 'purse', 'cprice', 'earn', 'bp', 'odds', 'racenum'],
+    sortOpts: [['rk|asc', 'Fastest first'], ['date|desc', 'Newest first'], ['fin|asc', 'Best finish first'], ['earn|desc', 'Most earned first']],
+    title: 'The debuts', desc: 'Fastest first, 100 to a page. A name opens the horse or trainer; a race opens the race.',
+    mdesc: 'Fastest first. Tap a card for the race, or a name for the horse or trainer.'
+  });
+};
+
+var BY = { rk: 'by rating', rate: 'by rating', wins: 'by wins', winp: 'by win %', itm: 'by in the money', earn: 'by earned', top: 'by top speed', avg: 'by avg speed', stk: 'by stakes wins', starts: 'by starts', bp: 'by BP' };
+DRAW['trainer-rankings'] = function () {
+  var o = D.owners || {}, LD = D.leaders || {}, rows = (D.rows || []).slice();
+  var span = S.date(o.first_date) + ' to ' + S.date(o.last_date);
+  var byWins = rows.slice();
+  /* rated trainers first, best rating first; then everyone under the start mark by wins. # is the place in that order */
+  rows.sort(function (a, b) { var x = a.rating == null, y = b.rating == null; if (x !== y) return x ? 1 : -1; return x ? (b.wins - a.wins) : (b.rating - a.rating || b.wins - a.wins); });
+  rows.forEach(function (r, i) { r.rank = i + 1; });
+  var top = rows[0] && rows[0].rating != null ? rows[0] : null, W = o.weights || {};
+  var how = 'The rating is out of 100 and every part is per start, so running more horses never raises it: ' +
+    ['win', 'itm', 'stakes', 'eps', 'top5'].filter(function (k) { return W[k]; }).map(function (k) { return S.RATE_LABELS[k].toLowerCase() + ' ' + W[k]; }).join(', ') +
+    '. Wins, top 3 and top 5 count against field size, so a win in a 4-horse race counts about a third of one in a 12-horse race. Small samples are pulled toward average, and the scales were set once from the whole 2026 game, so ' + esc(o.year) + ' ratings read the same as other years. Rated trainers need ' + num(o.rating_min) + ' starts this year (2 a week).';
+  var n = function (k) { return function (x) { return num(x[k]); }; };
+  frame({
+    lede: span + '. Trainers with ' + esc(o.min_starts) + ' or more runners this year, ranked by the Trainer Rating; computer-run stables are left out. ' + num(o.rated) + ' rated, ' + num(o.count) + ' trainers in all.',
+    score: cell('Trainers rated', num(o.rated), num(o.count) + ' on the list') + cell('Top rated', top ? f1(top.rating) : '', top ? S.trainerLink(top.oname, 'lk') : '') +
+      cell('Most wins', byWins[0] ? num(byWins[0].wins) : '', byWins[0] ? S.trainerLink(byWins[0].oname, 'lk') : '') +
+      cell('Most stakes wins', LD.stakes_wins && LD.stakes_wins[0] ? num(LD.stakes_wins[0].stakes_wins) : '', LD.stakes_wins && LD.stakes_wins[0] ? S.trainerLink(LD.stakes_wins[0].oname, 'lk') : ''),
+    tiles: tile('Top rated', top ? f1(top.rating) : '', top ? esc(top.oname) : '') + tile('Most wins', byWins[0] ? num(byWins[0].wins) : '', byWins[0] ? esc(byWins[0].oname) : ''),
+    boardsTitle: 'Leaders', boardsNote: how + ' The stakes tables count every trainer, however many runners they had. The others use the ' + esc(o.min_starts) + '-runner minimum. Earnings are the purse share for 1st to 5th: 60, 25, 10, 3 and 2 percent.',
+    boards: trainerBoard('Top rated', rows.filter(function (x) { return x.rating != null; }).slice(0, 5), [['Rating', function (x) { return '<b>' + f1(x.rating) + '</b>'; }], ['Starts', n('starts')]]) +
+      trainerBoard('Most wins', byWins.slice(0, 5), [['Wins', function (x) { return '<b>' + num(x.wins) + '</b>'; }], ['Starts', n('starts')]]) +
+      trainerBoard('Best win %', rows.slice().sort(function (a, b) { return b.win_pct - a.win_pct || b.wins - a.wins; }).slice(0, 5), [['Win %', function (x) { return '<b>' + pct(x.win_pct) + '</b>'; }], ['Starts', n('starts')]]) +
+      trainerBoard('Most stakes wins', LD.stakes_wins, [['Stakes wins', function (x) { return '<b>' + num(x.stakes_wins) + '</b>'; }], ['Starts', n('starts')]]) +
+      trainerBoard('Most graded stakes wins', LD.graded_wins, [['Graded wins', function (x) { return '<b>' + num(x.graded_wins) + '</b>'; }], ['Starts', n('starts')]]) +
+      trainerBoard('Most money earned', rows.slice().sort(function (a, b) { return b.earn - a.earn; }).slice(0, 5), [['Earned', function (x) { return '<b>' + money(x.earn) + '</b>'; }], ['Starts', n('starts')]]) +
+      trainerBoard('Highest average speed', rows.slice().sort(function (a, b) { return (b.avg_sp || 0) - (a.avg_sp || 0); }).slice(0, 5), [['Avg speed', function (x) { return '<b>' + sp(x.avg_sp) + '</b>'; }], ['Starts', n('starts')]]) +
+      horseBoard('Top horses by earnings', LD.top_horses, [['Trainer', function (x) { return S.trainerLink(x.oname, 'lk q'); }, 1], ['Wins', n('wins')], ['Earned', function (x) { return '<b>' + money(x.earn) + '</b>'; }]])
+  });
+  S.races({
+    el: document.getElementById('list-in'), id: 'tr', rows: rows, defs: S.RANK_DEFS, defSort: ['rk', 'asc'], years: false, ages: false, segs: [{ id: 'all', label: 'All' }], noun: 'trainers',
+    hay: function (r) { return r.oname || ''; },
+    card: function (r, i, st) { return S.rankCard(r, i + 1, BY[st.s] || 'by ' + ((S.RANK_DEFS[st.s] || {}).h || '').toLowerCase()); },
+    defaultCols: S.RANK_COLS, allCols: S.RANK_COLS.concat(['grd', 'horses']),
+    sortOpts: [['rk|asc', 'Best rating first'], ['wins|desc', 'Most wins first'], ['winp|desc', 'Best win % first'], ['earn|desc', 'Most earned first'], ['top|desc', 'Fastest top speed first'], ['stk|desc', 'Most stakes wins first'], ['trainer|asc', 'A to Z']],
+    title: 'The rankings', desc: num(rows.length) + ' trainers by Trainer Rating, then the unrated by wins, 100 to a page. A column heading sorts the table; point at a rating for its parts; a name opens the trainer.',
+    mdesc: num(rows.length) + ' trainers by Trainer Rating. Tap a card for the trainer.'
+  });
+};
+
+/* the trainers who took horses, and every change of trainer as one row */
+var TDEFS = {
+  trainer: S.RANK_DEFS.trainer,
+  horses: { h: 'Horses taken', cell: function (r) { return '<td>' + num(r.horses) + '</td>'; }, v: function (r) { return r.horses; } },
+  wins: { h: 'Won first out', cell: function (r) { return '<td class="b">' + num(r.wins) + '</td>'; }, v: function (r) { return r.wins; } },
+  winp: { h: 'Win %', cell: function (r) { return '<td class="b">' + f1(r.win_pct) + '</td>'; }, v: function (r) { return r.win_pct; } },
+  itm: { h: 'In the money %', cell: function (r) { return '<td>' + f1(r.itm_pct) + '</td>'; }, v: function (r) { return r.itm_pct; } },
+  gain: { h: 'Speed change', cell: function (r) { return '<td' + (r.gain > 0 ? ' class="gain up"' : '') + '>' + sgn(r.gain) + '</td>'; }, v: function (r) { return r.gain; } },
+  earn: { h: 'Earned', cell: function (r) { return '<td>' + money(r.earn) + '</td>'; }, v: function (r) { return r.earn; } },
+  per: { h: 'Per horse', cell: function (r) { return '<td>' + money(r.earn_avg) + '</td>'; }, v: function (r) { return r.earn_avg; } },
+  avg: { h: 'Avg speed', cell: function (r) { return '<td>' + sp(r.avg_after) + '</td>'; }, v: function (r) { return r.avg_after; } },
+  top: { h: 'Top speed', cell: function (r) { return '<td>' + S.chip(r.top_after) + '</td>'; }, v: function (r) { return r.top_after; } }
+};
+var PDEFS = {
+  date: S.COLS.date,
+  horse: S.COLS.horse,
+  from: { h: 'Old trainer', l: 1, cell: function (r) { return '<td class="l">' + S.trainerLink(r.from) + '</td>'; }, v: function (r) { return String(r.from || '').toLowerCase(); } },
+  bfin: { h: 'Last for old', l: 1, cell: function (r) { return '<td class="l">' + S.fin(r.bfin, r.bsize) + '</td>'; }, v: function (r) { return r.bfin; } },
+  bsp: { h: 'Speed before', cell: function (r) { return '<td>' + S.chip(r.bsp) + '</td>'; }, v: function (r) { return r.bsp; } },
+  to: { h: 'New trainer', l: 1, cell: function (r) { return '<td class="l">' + S.trainerLink(r.to) + '</td>'; }, v: function (r) { return String(r.to || '').toLowerCase(); } },
+  afin: { h: 'First for new', l: 1, cell: function (r) { return '<td class="l">' + S.fin(r.fin, r.size) + '</td>'; }, v: function (r) { return r.fin; } },
+  sp: Object.assign({}, S.COLS.sp, { h: 'Speed after' }),
+  gain: { h: 'Change', cell: function (r) { return '<td' + (r.gain > 0 ? ' class="gain up"' : '') + '>' + sgn(r.gain) + '</td>'; }, v: function (r) { return r.gain; } },
+  days: { h: 'Days off', cell: function (r) { return '<td class="q">' + num(r.days) + '</td>'; }, v: function (r) { return r.days; } },
+  race: S.COLS.race, dist: S.COLS.dist, surf: S.COLS.surf, type: S.COLS.type, earn: S.COLS.earn, racenum: S.COLS.racenum
+};
+function pairCard(r) {
+  var mid = '<div class="mid"><div class="l1"><a class="sec" href="' + esc(S.hrefHorse(r.hid)) + '">' + esc(S.tc(r.hname)) + '</a></div>' +
+    '<div class="l2"><a class="main" href="' + esc(S.hrefRace(r.racenum)) + '">' + esc(S.raceName(r)) + ', ' + S.date(r.date) + '</a></div>' +
+    '<div class="l3"><span>from ' + esc(r.from) + ' to ' + esc(r.to) + '</span></div>' +
+    '<div class="l3"><span>speed before ' + (r.bsp > 0 ? sp(r.bsp) : 'none') + '</span>' + (r.gain == null ? '' : '<span>change ' + sgn(r.gain) + '</span>') + '</div></div>';
+  return '<div class="rc">' + S.pos(r.fin, r.size) + mid + S.spd(r.sp) + '</div>';
+}
+DRAW['new-trainer'] = function () {
+  var c = D.changes || {}, T = D.trainers || {}, CL = T.claims || {}, rows = D.rows || [];
+  var byPair = {}, pairs = [];
+  rows.forEach(function (r) { var p = byPair[r.pair] || (byPair[r.pair] = {}); p[r.chg === 'Before' ? 'b' : 'a'] = r; });
+  Object.keys(byPair).map(Number).sort(function (x, y) { return x - y; }).forEach(function (k) {
+    var p = byPair[k]; if (!p.a || !p.b) return;
+    var a = p.a, b = p.b;
+    pairs.push(Object.assign({}, a, { from: b.oname, to: a.oname, bfin: b.fin, bsize: b.size, bsp: b.sp, days: a.week - b.week,
+      gain: a.sp > 0 && b.sp > 0 ? a.sp - b.sp : null }));
+  });
+  var trows = (T.rows || []).slice().sort(function (x, y) { return y.wins - x.wins || y.win_pct - x.win_pct; });
+  var yr = c.year || '';
+  var d = c.avg_before != null && c.avg_after != null ? c.avg_after - c.avg_before : null;
+  var cl = CL.overall || {}, clRows = CL.rows || [];
+  var clb = function (title, label, key, f) {
+    return trainerBoard(title, clRows.slice().sort(function (x, y) { return (y[key] || 0) - (x[key] || 0) || y.horses - x.horses; }).slice(0, 5), [[label, function (x) { return '<b>' + f(x[key]) + '</b>'; }], ['Horses', function (x) { return num(x.horses); }]]);
+  };
+  frame({
+    lede: 'This year (' + esc(yr) + '). Each change pairs a horse&rsquo;s last race for its old trainer with its first race for the new one. Only horses with at least ' + esc(T.min_prior) + ' starts before the change are counted, and computer-run stables are left out. ' + num(c.pairs) + ' changes' + (D.truncated ? '; the newest ' + num(pairs.length) + ' are listed' : '') + '.',
+    score: cell('Changes of trainer', num(c.pairs), 'average layoff ' + f1(c.avg_gap_days) + ' days') +
+      cell('Win %, before and after', f1(c.win_before) + ' &rarr; ' + f1(c.win_after), 'in the money first out <b>' + pct(c.itm_after) + '</b>') +
+      cell('Average speed', sp(c.avg_before) + ' &rarr; ' + sp(c.avg_after), d == null ? '' : 'change ' + sgn(d)) +
+      cell('Earned per race', money(c.earn_before) + ' &rarr; ' + money(c.earn_after), ''),
+    tiles: tile('Changes', num(c.pairs)) + tile('Win % after', pct(c.win_after), 'before ' + pct(c.win_before)) + tile('Avg speed after', sp(c.avg_after), 'before ' + sp(c.avg_before)) + tile('Per race after', money(c.earn_after), 'before ' + money(c.earn_before)),
+    first: true,
+    boardsTitle: 'First time off the claim', boardsNote: cl.horses ? 'Horses whose last race for the old trainer was a claiming race, so the new trainer most likely claimed them. All trainers together: ' + num(cl.horses) + ' horses, ' + pct(cl.win_pct) + ' won first time out, ' + pct(cl.itm_pct) + ' in the money, ' + money(cl.per_start) + ' earned per start. The tables need ' + esc(CL.min) + ' or more such horses.' : '',
+    boards: (cl.horses ? clb('Best win % off the claim', 'Win %', 'win_pct', pct) + clb('Best in the money % off the claim', 'In the money', 'itm_pct', pct) + clb('Most earned per start off the claim', 'Per start', 'per_start', money) : '') +
+      board('Ten biggest speed jumps', [['#'], ['Horse', 1], ['Change'], ['New trainer', 1], ['Race', 1]], (T.jumps || []).map(function (j, i) {
+        return [String(i + 1), S.horseLink(j.hid, j.hname, 'lk'), '<b>' + sgn(j.gain) + '</b>', S.trainerLink(j.to_t, 'lk q'), S.lk(S.hrefRace(j.racenum), S.date(j.date), 'lk q')];
+      }))
+  });
+  S.races({
+    el: document.getElementById('first-in'), id: 'nt', px: 't', rows: trows, defs: TDEFS, defSort: ['wins', 'desc'], years: false, ages: false, keys: false, segs: [{ id: 'all', label: 'All' }], noun: 'trainers',
+    hay: function (r) { return r.oname || ''; },
+    card: function (r, i, st) {
+      return '<a class="rc" href="' + esc(S.hrefTrainer(r.oname)) + '"><div class="pos plain"><b>' + num(r.wins) + '</b><small>won of ' + num(r.horses) + '</small></div>' +
+        '<div class="mid"><div class="l1"><span>' + esc(r.oname) + '</span></div><div class="l2"><span>' + pct(r.win_pct) + ' won</span><span>' + pct(r.itm_pct) + ' in the money</span></div>' +
+        '<div class="l3"><span>' + money(r.earn_avg) + ' per horse</span>' + (r.gain == null ? '' : '<span>speed ' + sgn(r.gain) + '</span>') + '</div></div>' + S.spd(r.top_after, 'top speed') + '</a>';
+    },
+    defaultCols: ['trainer', 'horses', 'wins', 'winp', 'itm', 'gain', 'earn', 'per', 'avg', 'top'], allCols: ['trainer', 'horses', 'wins', 'winp', 'itm', 'gain', 'earn', 'per', 'avg', 'top'],
+    sortOpts: [['wins|desc', 'Most wins first'], ['winp|desc', 'Best win % first'], ['gain|desc', 'Biggest speed gain first'], ['horses|desc', 'Most horses taken first'], ['per|desc', 'Best per horse first']],
+    title: 'Trainers, first time out', desc: num(trows.length) + ' trainers who took ' + esc(T.min_new) + ' or more horses this year. Speed change is the average gain over the old trainer&rsquo;s last race.',
+    mdesc: num(trows.length) + ' trainers who took ' + esc(T.min_new) + ' or more horses. Tap a card for the trainer.'
+  });
+  S.races({
+    el: document.getElementById('list-in'), id: 'pc', rows: pairs, defs: PDEFS, defSort: ['date', 'desc'], years: false, segs: [{ id: 'all', label: 'All' }], noun: 'changes',
+    hay: function (r) { return [S.tc(r.hname), r.from, r.to, S.raceName(r), S.date(r.date)].join(' '); },
+    card: pairCard,
+    defaultCols: ['date', 'horse', 'from', 'bfin', 'bsp', 'to', 'afin', 'sp', 'gain', 'race'],
+    allCols: ['date', 'horse', 'from', 'bfin', 'bsp', 'to', 'afin', 'sp', 'gain', 'days', 'race', 'dist', 'surf', 'type', 'earn', 'racenum'],
+    sortOpts: [['date|desc', 'Newest first'], ['gain|desc', 'Biggest speed gain first'], ['sp|desc', 'Fastest after first'], ['afin|asc', 'Best finish first']],
+    title: 'Every change, newest first', desc: num(pairs.length) + ' changes, 100 to a page. The date and race are the first race for the new trainer.',
+    mdesc: num(pairs.length) + ' changes. Tap a card for the first race for the new trainer.'
+  });
+};
+
+/* ---- the lists' own index (the phone's Lists tab) */
+function index() {
+  S.enter('lists', 'Quick lists');
+  S.header({ nav: 'lists' });
+  S.footer(document.getElementById('sdc-foot'), INFO);
+  if (!S.phone()) {
+    main.innerHTML = '<section class="home-hero sm"><div class="wrap"><h1>Quick lists</h1><p class="lede">Ready-made lists from the whole race data: the fastest horses of the last 30 days, this year&rsquo;s stakes, debuts, trainers and changes of trainer.</p></div></section>' +
+      '<section class="sec last"><div class="wrap" style="max-width:760px;margin-left:max(0px,calc((100% - 1320px)/2))">' + S.quickMenu(H) + '</div></section>';
+  } else {
+    main.innerHTML = '<section class="m-home"><h1>Quick lists</h1><p class="lede">Ready-made lists from the whole race data.</p></section><section class="m-sec first">' + S.quickMenu(H) + '</section>';
+  }
+}
+
+function fail(msg) {
+  S.header({ nav: 'lists' });
+  S.footer(document.getElementById('sdc-foot'), INFO);
+  main.innerHTML = '<div class="wrap err" role="alert"><h1 style="font-size:28px;margin-bottom:8px">This list did not load</h1><p>' + esc(msg) + '</p><p style="margin-top:14px"><a class="lk" href="' + esc(location.pathname + location.search) + '">Try again</a> &nbsp; <a class="lk" href="' + esc(S.LISTS) + '">All quick lists</a></p></div>';
+}
+
+function render() {
+  if (!L) return index();
+  if (!D) return;
+  S.header({ nav: 'lists' });
+  S.footer(document.getElementById('sdc-foot'), INFO);
+  DRAW[slug]();
+}
+
+var t0 = performance.now();
+var homeP = S.home().catch(function () { return null; });
+if (!L) {
+  if (slug) { S.enter('lists', 'Quick lists'); }
+  index();
+  Promise.all([S.info(), homeP]).then(function (x) { INFO = x[0] || {}; H = x[1]; index(); document.documentElement.dataset.ready = String(Math.round(performance.now() - t0)); });
+} else {
+  S.enter('list:' + slug, L.name);
+  S.header({ nav: 'lists' });
+  main.innerHTML = '<div class="wrap loading" role="status">Loading ' + esc(L.name.toLowerCase()) + '&hellip; the first time after new data this can take up to a minute.</div>';
+  Promise.all([S.api(L.api, L.body), S.info(), homeP]).then(function (x) {
+    D = x[0]; INFO = x[1] || {}; H = x[2];
+    render();
+    document.documentElement.dataset.ready = String(Math.round(performance.now() - t0));
+  }).catch(function (e) { fail(/interrupt/.test(e.message) ? 'The list took too long to work out. Wait a minute and try again.' : e.message); document.documentElement.dataset.ready = 'err'; });
+}
+S.onMode(render);
+})();
+</script>
+</body>
+</html>

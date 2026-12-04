@@ -1,5 +1,5 @@
 """Searches and summary statistics over the local database."""
-from .store import week_to_date, split_racenum
+from .store import week_to_date, date_to_week, split_racenum
 
 SELECT = """SELECT e.id, e.racenum, e.week, h.hname, e.hid, e.tag, h.sex, e.fin, e.ppos, e.sp, e.odds,
  o.oname, o.o15 AS oname15, o.o12 AS oname12, o.o10 AS oname10, e.bps, e.earn,
@@ -768,9 +768,34 @@ def stakes_stats(rows):
                       track=r['track'], race_no=r['race_no'], date=r['date'], dist=r['dist'], surf=r['surf'], racenum=r['racenum']) for r in top])
 
 
+_rank_memo = {}
+
+
 def owner_rankings(store, min_starts=25):
-    """Every trainer with at least `min_starts` runners from January 1 of the newest race's year, with their record.
-    """
+    """Every trainer with at least `min_starts` runners from January 1 of the newest race's year, with their record
+    and Trainer Rating. Kept in memory until the race data changes, so a trainer page can look up its place cheaply."""
+    ver = (getattr(store, 'path', ''), int(min_starts)) + tuple(store.db.execute('SELECT MAX(week), MAX(racenum) FROM races').fetchone())
+    hit = _rank_memo.get('v') == ver and _rank_memo.get('d')
+    if hit:
+        return hit
+    out = _owner_rankings(store, min_starts)
+    _rank_memo.update(v=ver, d=out)
+    return out
+
+
+def trainer_rating(store, name):
+    """One trainer's Trainer Rating this year and its place among rated trainers, from the rankings above."""
+    d = owner_rankings(store)
+    o = d['owners']
+    key = str(name or '').strip().lower()
+    row = next((r for r in d['rows'] if str(r['oname']).lower() == key), None)
+    base = dict(year=o['year'], rated=o['rated'], rating_min=o['rating_min'], weights=o['weights'], labels=o['labels'])
+    if not row:
+        return dict(base, found=False)
+    return dict(base, found=True, oname=row['oname'], starts=row['starts'], rating=row['rating'], parts=row['parts'], place=row.get('rating_rank'))
+
+
+def _owner_rankings(store, min_starts=25):
     latest = store.db.execute('SELECT MAX(week) FROM entries').fetchone()[0] or 0
     aw, ad = store.anchor()
     last = week_to_date(latest, aw, ad)
@@ -781,13 +806,22 @@ def owner_rankings(store, min_starts=25):
                     SUM(e.fin = 1 AND r.restr IN ('GI', 'G1', 'G2', 'G3')) AS graded_wins,
                     SUM(COALESCE(e.bps, 0)) AS bps, SUM(COALESCE(e.earn, 0)) AS earn,
                     AVG(CASE WHEN e.sp > 0 THEN e.sp END) AS avg_sp, MAX(CASE WHEN e.sp > 0 THEN e.sp END) AS top_sp,
-                    COUNT(DISTINCT e.hid) AS horses
+                    COUNT(DISTINCT e.hid) AS horses,
+                    SUM(e.fin BETWEEN 1 AND 3 AND r.size > 3) AS r_i3, SUM(e.fin BETWEEN 1 AND 5 AND r.size > 5) AS r_t5,
+                    SUM(1.0 / MAX(COALESCE(r.size, 1), 1)) AS r_xw, SUM(CASE WHEN r.size > 3 THEN 3.0 / r.size ELSE 0 END) AS r_xi,
+                    SUM(CASE WHEN r.size > 5 THEN 5.0 / r.size ELSE 0 END) AS r_x5,
+                    SUM(CASE WHEN e.fin = 1 THEN (CASE r.restr WHEN 'GI' THEN 5 WHEN 'G1' THEN 5 WHEN 'G2' THEN 3 WHEN 'G3' THEN 2 WHEN 'Stk' THEN 1 ELSE 0 END) ELSE 0 END) AS r_sp
              FROM entries e JOIN races r ON r.racenum = e.racenum JOIN owners o ON o.id = e.owner_id
              WHERE e.racenum >= ? AND e.racenum < ? AND o.oname NOT LIKE '*%'
              GROUP BY e.owner_id HAVING COUNT(*) >= ? ORDER BY wins DESC, 1.0 * SUM(e.fin = 1) / COUNT(*) DESC"""
+    from . import trainer_rating as TR
+    weeks = max(1.0, round(((last - jan1).days + 1) / 7.0, 1))
     rows = []
     for i, r in enumerate(store.db.execute(sql, (first, latest + 1, int(min_starts))).fetchall(), 1):
         d = dict(r)
+        a = dict(starts=d['starts'], w=d['wins'], i3=d.pop('r_i3') or 0, t5=d.pop('r_t5') or 0, xw=d.pop('r_xw') or 0.0, xi=d.pop('r_xi') or 0.0,
+                 x5=d.pop('r_x5') or 0.0, earn=d['earn'] or 0, sp=d.pop('r_sp') or 0)
+        d['rating'], d['parts'] = TR.score(a, weeks, TR.GAME)
         d['rank'] = i
         d['earn'] = round(d['earn'] or 0)
         d['win_pct'] = round(100.0 * d['wins'] / d['starts'], 1)
@@ -795,6 +829,9 @@ def owner_rankings(store, min_starts=25):
         d['avg_sp'] = round(d['avg_sp'], 2) if d['avg_sp'] else None
         d['top_sp'] = round(d['top_sp'], 2) if d['top_sp'] else None
         rows.append(d)
+    rated = sorted((d for d in rows if d['rating'] is not None), key=lambda d: (-d['rating'], -d['wins']))
+    for i, d in enumerate(rated, 1):
+        d['rating_rank'] = i
     # Stakes leaders are counted over every trainer. Most stakes winners have far fewer than 100 runners,
     # so the minimum-runner list would leave nearly all of them out.
     lead_sql = """SELECT o.oname AS oname, COUNT(*) AS starts,
@@ -814,7 +851,8 @@ def owner_rankings(store, min_starts=25):
         stakes_wins=sorted((x for x in allst if x['stakes_wins']), key=lambda x: (-x['stakes_wins'], -x['graded_wins']))[:10],
         graded_wins=sorted((x for x in allst if x['graded_wins']), key=lambda x: (-x['graded_wins'], -x['stakes_wins']))[:10])
     return dict(kind='owners', candidates=[], rows=rows, summary=None, truncated=False, leaders=leaders,
-                owners=dict(count=len(rows), year=last.year, first_date=jan1.isoformat(), last_date=last.isoformat(), min_starts=int(min_starts)))
+                owners=dict(count=len(rows), year=last.year, first_date=jan1.isoformat(), last_date=last.isoformat(), min_starts=int(min_starts),
+                            rated=len(rated), rating_min=int(round(TR.GAME['min_week'] * weeks)), weights=TR.GAME_WEIGHTS, labels=TR.LABELS))
 
 
 def race_field(store, rows):
@@ -936,3 +974,109 @@ def last_runs(store, site_ids, limit=800):
                             daysoff=max(0, (today - d).days), starts=tot['n'], wins=tot['w'] or 0, earn=int(tot['e'] or 0))
             break
     return out
+
+
+# ------------------------------------------------------------ search as you type
+_TRAINERS = {'key': None, 'names': [], 'ids': {}}
+
+
+def _trainer_list(db):
+    """Every trainer name once, sorted, with its owner ids. Rebuilt only when the owners table grows."""
+    key = db.execute('SELECT MAX(id), COUNT(*) FROM owners').fetchone()
+    if _TRAINERS['key'] != key:
+        ids = {}
+        for oid, on in db.execute('SELECT id, oname FROM owners'):
+            n = (on or '').strip()
+            if n:
+                ids.setdefault(n, []).append(oid)
+        _TRAINERS.update(key=key, names=sorted(ids, key=lambda n: (n.lower(), n)), ids=ids)
+    return _TRAINERS
+
+
+def _ranked(q, names, limit):
+    """Names that start with q, then names with a word that starts with q."""
+    ql = q.lower()
+    first = [n for n in names if n.lower().startswith(ql)]
+    if len(first) < limit:
+        first += [n for n in names if not n.lower().startswith(ql) and (' ' + ql) in (' ' + n.lower())][:limit - len(first)]
+    return first[:limit]
+
+
+def suggest(store, q, kind='all', limit=8):
+    """Horses and trainers whose name starts with what was typed (or has a word that does), for the search box,
+    in A to Z order like the sire box. Each horse comes with its starts and the dates it raced."""
+    q = ' '.join((q or '').split())[:40]
+    out = {'q': q, 'horses': [], 'trainers': []}
+    if len(q) < 2 or '*' in q or '%' in q or '_' in q:
+        return out
+    db = store.db
+    aw, ad = store.anchor()
+    if kind in ('all', 'horse'):
+        rows = db.execute("SELECT hid, hname, sex FROM horses WHERE hname LIKE ? ORDER BY hname COLLATE NOCASE LIMIT ?", (q + '%', limit + 2)).fetchall()
+        if len(rows) < limit:
+            seen = {r[0] for r in rows}
+            more = db.execute("SELECT hid, hname, sex FROM horses WHERE hname LIKE ? LIMIT ?", ('% ' + q + '%', limit)).fetchall()
+            rows += [r for r in more if r[0] not in seen]
+        found = []
+        for hid, name, sex in rows:
+            st = db.execute('SELECT COUNT(*), MIN(week), MAX(week) FROM entries WHERE hid = ?', (hid,)).fetchone()
+            if not st[0]:
+                continue
+            nm = (name or '').strip()
+            found.append(dict(hid=hid, name=nm, sex=sex or '', starts=st[0],
+                              first=week_to_date(st[1], aw, ad).isoformat(), last=week_to_date(st[2], aw, ad).isoformat(),
+                              exact=nm.lower() == q.lower(), pre=nm.lower().startswith(q.lower())))
+        found.sort(key=lambda h: (not h['exact'], not h['pre']))          # stable: A to Z within each group
+        for h in found[:limit]:
+            h.pop('exact'); h.pop('pre')
+            out['horses'].append(h)
+    if kind in ('all', 'owner'):
+        T = _trainer_list(db)
+        for n in _ranked(q, T['names'], 4 if kind == 'all' else limit):
+            ids = T['ids'][n]
+            st = db.execute('SELECT COUNT(*), MAX(week) FROM entries WHERE owner_id IN (%s)' % ','.join('?' * len(ids)), ids).fetchone()
+            out['trainers'].append(dict(name=n, starts=st[0] or 0,
+                                        last=week_to_date(st[1], aw, ad).isoformat() if st[1] else ''))
+    return out
+
+
+# ------------------------------------------------------------ racing form: pick a race
+STAKES_RESTR = ('GI', 'G1', 'GII', 'G2', 'GIII', 'G3', 'Stk')
+
+
+def form_races(store, day=None):
+    """The stakes races of one race day (the newest one with stakes if no day is given, or the nearest earlier one),
+    graded first, each with its winner; plus the race days before and after that have stakes."""
+    import datetime
+    db = store.db
+    aw, ad = store.anchor()
+    marks = ','.join('?' * len(STAKES_RESTR))
+    week = None
+    if day:
+        try:
+            week = date_to_week(datetime.date.fromisoformat(str(day)[:10]), aw, ad)
+        except ValueError:
+            week = None
+    if week is None:
+        week = db.execute('SELECT MAX(week) FROM races WHERE restr IN (%s)' % marks, STAKES_RESTR).fetchone()[0]
+    else:
+        week = db.execute('SELECT MAX(week) FROM races WHERE week <= ? AND restr IN (%s)' % marks, (week,) + STAKES_RESTR).fetchone()[0]
+    if week is None:
+        return {'date': None, 'prev': None, 'next': None, 'rows': []}
+    rows = db.execute(
+        'SELECT r.racenum, r.week, r.surf, r.restr, r.cond, r.dist, r.size, r.purse, r.cprice, r.age, r.raceid, '
+        'h.hid, h.hname, e.sp, o.oname FROM races r '
+        'LEFT JOIN entries e ON e.racenum = r.racenum AND e.fin = 1 LEFT JOIN horses h ON h.hid = e.hid LEFT JOIN owners o ON o.id = e.owner_id '
+        'WHERE r.week = ? AND r.restr IN (%s)' % marks, (week,) + STAKES_RESTR).fetchall()
+    out, seen = [], set()
+    rank = {'GI': 0, 'G1': 0, 'GII': 1, 'G2': 1, 'GIII': 2, 'G3': 2, 'Stk': 3}
+    for d in _decorate(store, rows):
+        if d['racenum'] in seen:                          # a dead heat for the win: keep the first winner
+            continue
+        seen.add(d['racenum'])
+        out.append(d)
+    out.sort(key=lambda d: (rank.get(d['restr'], 4), -(d['purse'] or 0), d['track'], d['race_no']))
+    prev = db.execute('SELECT MAX(week) FROM races WHERE week < ? AND restr IN (%s)' % marks, (week,) + STAKES_RESTR).fetchone()[0]
+    nxt = db.execute('SELECT MIN(week) FROM races WHERE week > ? AND restr IN (%s)' % marks, (week,) + STAKES_RESTR).fetchone()[0]
+    iso = lambda w: week_to_date(w, aw, ad).isoformat() if w is not None else None
+    return {'date': iso(week), 'prev': iso(prev), 'next': iso(nxt), 'rows': out}

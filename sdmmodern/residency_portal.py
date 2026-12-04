@@ -91,6 +91,50 @@ def date_of(store, week):
     return ad + datetime.timedelta(days=int(week) - aw)
 
 
+_owner_idx = {}
+_owner_lock = threading.Lock()
+
+
+def owner_index(store):
+    """Every cleaned-up owner name -> the owner ids that have carried it (oname, o15, o12, o10).
+    Built once for each version of the owners table, so boards that need it many times read the table once."""
+    ver = (getattr(store, 'path', ''),) + tuple(store.db.execute('SELECT MAX(id), COUNT(*) FROM owners').fetchone())
+    with _owner_lock:
+        hit = _owner_idx.get('v') == ver and _owner_idx.get('i')
+    if hit:
+        return hit
+    idx = {}
+    for row in store.db.execute('SELECT id, oname, o15, o12, o10 FROM owners'):
+        for v in row[1:]:
+            if v:
+                idx.setdefault(RS.norm_key(v), set()).add(row[0])
+    with _owner_lock:
+        _owner_idx.update(v=ver, i=idx)
+    return idx
+
+
+SHORT_WEEKS = 120
+
+
+def owner_in(w0, w1, prefix=''):
+    """The owner part of an entries query. A short date range starts from the races in those weeks (index on races.week)
+    rather than from each owner's whole history, which is far slower for big stables. Pair with span_args."""
+    return '+e.owner_id IN (%s) AND r.week BETWEEN ? AND ?' if w1 - w0 <= SHORT_WEEKS else 'e.owner_id IN (%s)'
+
+
+def span_args(w0, w1):
+    return [w0, w1] if w1 - w0 <= SHORT_WEEKS else []
+
+
+def key_of_ids(store, keys):
+    """owner id -> the roster stable keys it matches."""
+    idx, out = owner_index(store), {}
+    for k in keys:
+        for i in idx.get(k, ()):
+            out.setdefault(i, set()).add(k)
+    return out
+
+
 def data_range(store):
     lo, hi = store.db.execute('SELECT MIN(week), MAX(week) FROM weeks').fetchone()
     if not lo:
@@ -129,12 +173,8 @@ def compute(store, roster, d_from, d_to, rule=None, age='all', races='all'):
     stables = [dict(s, member_key=s.get('member_key') or RS.norm_key(s['member']), master_key=s.get('master_key') or RS.norm_key(s['master']))
                for s in roster.get('stables', [])]
     keys = {s['key'] for s in stables}
-    ids_by_key = {}
-    for row in db.execute('SELECT id, oname, o15, o12, o10 FROM owners'):
-        for v in row[1:]:
-            k = RS.norm_key(v or '')
-            if k in keys:
-                ids_by_key.setdefault(k, set()).add(row[0])
+    idx = owner_index(store)
+    ids_by_key = {k: idx[k] for k in keys if k in idx}
     key_of_id = {}
     for k, ids in ids_by_key.items():
         for i in ids:
@@ -155,12 +195,13 @@ def compute(store, roster, d_from, d_to, rule=None, age='all', races='all'):
         lines.setdefault(s['key'], []).append(s)
     acc = {id(s): _zero() for s in stables}
     pts = rule['points']
+    _days = {}
     for i in range(0, len(ids), 400):
         part = ids[i:i + 400]
-        sql = ('SELECT e.owner_id, e.week, e.fin, r.restr FROM entries e JOIN races r ON r.racenum = e.racenum WHERE e.owner_id IN (%s) AND %s'
+        sql = (('SELECT e.owner_id, e.week, e.fin, r.restr FROM entries e JOIN races r ON r.racenum = e.racenum WHERE ' + owner_in(w0, w1) + ' AND %s')
                % (','.join('?' * len(part)), ' AND '.join(where)))
-        for oid, wk, fin, restr in db.execute(sql, part + [w0, w1]):
-            day = date_of(store, wk).isoformat()
+        for oid, wk, fin, restr in db.execute(sql, part + span_args(w0, w1) + [w0, w1]):
+            day = _days.get(wk) or _days.setdefault(wk, date_of(store, wk).isoformat())
             for k in key_of_id[oid]:
                 line = next((s for s in lines[k] if (not s['joined'] or s['joined'] <= day) and (not s['left'] or day <= s['left'])), None)
                 if line is None:
@@ -270,12 +311,7 @@ def _tally(store, roster, d_from, d_to, age='all'):
     db = store.db
     stables = [dict(s, member_key=s.get('member_key') or RS.norm_key(s['member'])) for s in roster.get('stables', [])]
     keys = {s['key'] for s in stables}
-    key_of_id = {}
-    for row in db.execute('SELECT id, oname, o15, o12, o10 FROM owners'):
-        for v in row[1:]:
-            k = RS.norm_key(v or '')
-            if k in keys:
-                key_of_id.setdefault(row[0], set()).add(k)
+    key_of_id = key_of_ids(store, keys)
     lines = {}
     for s in stables:
         lines.setdefault(s['key'], []).append(s)
@@ -289,12 +325,13 @@ def _tally(store, roster, d_from, d_to, age='all'):
     elif age == '3':
         where.append("r.age LIKE '_-3'")
     ids = sorted(key_of_id)
+    _days = {}
     for i in range(0, len(ids), 400):
         part = ids[i:i + 400]
-        sql = ('SELECT e.owner_id, e.week, e.fin, r.restr, e.earn, e.bps FROM entries e JOIN races r ON r.racenum = e.racenum WHERE e.owner_id IN (%s) AND %s'
+        sql = (('SELECT e.owner_id, e.week, e.fin, r.restr, e.earn, e.bps FROM entries e JOIN races r ON r.racenum = e.racenum WHERE ' + owner_in(w0, w1) + ' AND %s')
                % (','.join('?' * len(part)), ' AND '.join(where)))
-        for oid, wk, fin, restr, earn, bps in db.execute(sql, part + [w0, w1]):
-            day = date_of(store, wk).isoformat()
+        for oid, wk, fin, restr, earn, bps in db.execute(sql, part + span_args(w0, w1) + [w0, w1]):
+            day = _days.get(wk) or _days.setdefault(wk, date_of(store, wk).isoformat())
             seen = set()
             for k in key_of_id[oid]:
                 line = next((x for x in lines[k] if (not x['joined'] or x['joined'] <= day) and (not x['left'] or day <= x['left'])), None)
@@ -427,9 +464,9 @@ _X = html.escape
 def _skin_css(skin, sid):
     r = '.rzb-' + sid
     base = {
-        'plain': '--bg:#ffffff;--bg2:#f2f6f4;--ink:#10211b;--mute:#566a62;--line:#d3dcd8;--led:#14573f;--up:#1a7f4b;--dn:#c8362b;--w:#c8362b;--p:#8d9aa1;--s:#2a5bd7;--font:"Barlow Condensed","Arial Narrow",Arial,sans-serif;--body:system-ui,-apple-system,"Segoe UI",sans-serif;--disp-w:700;',
+        'plain': '--bg:#ffffff;--bg2:#F4F7FD;--ink:#0E1628;--mute:#586273;--line:#DDE2E9;--led:#1D4ED8;--up:#1D4ED8;--dn:#B42318;--w:#173B9E;--p:#586273;--s:#7C5CE6;--font:' + _FIRA + ';--body:' + _FIRA + ';--disp-w:800;',
     }[skin]
-    dark = {'plain': '--bg:#111e19;--bg2:#16271f;--ink:#e9f0eb;--mute:#8ea69b;--line:#233830;--led:#ffb020;--up:#4cc38a;--dn:#f0675a;--w:#f0675a;--p:#c3cfd4;--s:#6b98ff;'}.get(skin)
+    dark = {'plain': '--bg:#182030;--bg2:#1B2333;--ink:#F1F4F9;--mute:#9AA5B6;--line:#2A3344;--led:#A9C0F5;--up:#A9C0F5;--dn:#f0675a;--w:#A9C0F5;--p:#C5CCD8;--s:#C3B4F7;'}.get(skin)
     css = (r + '{' + base + 'background:var(--bg);color:var(--ink);font:15px/1.45 var(--body);border:1px solid var(--line);border-radius:6px;overflow:hidden;max-width:960px;margin:0 auto;box-sizing:border-box}'
            + r + ' *{box-sizing:border-box}'
            + r + ' .h{padding:14px 16px;border-bottom:1px solid var(--line);background:var(--bg2)}'
@@ -744,28 +781,30 @@ def save_rules(store, headers, body):
 
 # ---------------------------------------------------------------- the weekly picture card (one link, real numbers)
 WEEK_COLORS = ('#c8362b', '#2a5bd7', '#1f8a5b', '#d98a00', '#7b4fc4', '#0e8fa0', '#c2417d', '#6b7d2a', '#a35a2a', '#4a6fa5', '#8a8f98', '#b8860b')
-FONTS_LINK = ('<link rel="preconnect" href="' + 'https://fonts.gstatic.com" crossorigin>'
-              '<link rel="stylesheet" href="' + 'https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&display=swap">')
+FONTS_LINK = ''                            # fonts come from this site (/sdc/fonts), so a board needs no outside server
+FONTS_CSS = ''.join("@font-face{font-family:'Fira Sans';font-style:normal;font-weight:%d;font-display:swap;src:url(/sdc/fonts/fira-sans-%d.woff2) format('woff2')}" % (w, w)
+                    for w in (400, 500, 600, 700, 800))
+_FIRA = "'Fira Sans',system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif"
 WEEK_CSS = (
-    ':root{--disp:"Barlow Condensed","Arial Narrow",Arial,sans-serif;--body:"Barlow",system-ui,-apple-system,"Segoe UI",sans-serif}'
-    'html,body{margin:0;background:#0a1310}body{padding:14px;font-family:var(--body)}'
+    FONTS_CSS + ':root{--disp:' + _FIRA + ';--body:' + _FIRA + '}'
+    'html,body{margin:0;background:#0B1324}body{padding:14px;font-family:var(--body)}'
     '.wk{max-width:540px;margin:0 auto}'
-    '.card{width:100%;aspect-ratio:4/5;background:linear-gradient(165deg,#0d2a21,#08150f 70%);color:#eef5ef;border-radius:6px;padding:7% 7% 6%;display:flex;flex-direction:column;position:relative;overflow:hidden;container-type:inline-size;border:1px solid #1d3a30;box-sizing:border-box}'
-    '.card .k{font:600 3cqw var(--disp);letter-spacing:.2em;text-transform:uppercase;color:#ffb020}'
+    '.card{width:100%;aspect-ratio:4/5;background:linear-gradient(165deg,#1B2F5E,#0B1324 70%);color:#F1F4F9;border-radius:6px;padding:7% 7% 6%;display:flex;flex-direction:column;position:relative;overflow:hidden;container-type:inline-size;border:1px solid #2A3A66;box-sizing:border-box}'
+    '.card .k{font:600 3cqw var(--disp);letter-spacing:.2em;text-transform:uppercase;color:#8FB0FF}'
     '.card h2{font:700 12cqw/.9 var(--disp);text-transform:uppercase;letter-spacing:.05em;margin:2cqw 0 3cqw;color:#fff}'
     '.pod{display:grid;grid-template-columns:1fr 1.15fr 1fr;gap:2.5cqw;align-items:end;margin-top:auto}'
-    '.pod>div{border-radius:4px 4px 0 0;padding:3cqw 2cqw;text-align:center;background:#143528;border-top:1.2cqw solid var(--c)}'
-    '.pod .n{font:700 9cqw/1 var(--disp);color:var(--c)}.pod .t{font:600 4.6cqw var(--disp);text-transform:uppercase;letter-spacing:.03em;margin-top:1cqw;overflow-wrap:anywhere}'
-    '.pod .s{font:500 3.2cqw var(--body);color:#9fb7ab}.pod>.p1{padding-block:6cqw 4cqw}'
+    '.pod>div{border-radius:4px 4px 0 0;padding:3cqw 2cqw;text-align:center;background:#1C2E5E;border-top:1.2cqw solid var(--c)}'
+    '.pod .n{font:700 9cqw/1 var(--disp);color:var(--c)}.pod .t{font:600 4.6cqw var(--disp);text-transform:uppercase;letter-spacing:.03em;margin-top:1cqw;white-space:nowrap}'
+    '.pod .s{font:500 3.2cqw var(--body);color:#AFBCD6}.pod>.p1{padding-block:6cqw 4cqw}'
     '.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:2.5cqw;margin:4cqw 0 3cqw}'
-    '.stats>div{border-top:1px solid #2b4a3d;padding-top:2cqw}.stats b{display:block;font:700 7cqw/1 var(--disp);color:#ffb020;overflow-wrap:anywhere}'
-    '.stats span{font:400 3cqw var(--body);color:#9fb7ab}'
-    '.card .ft{font:500 2.8cqw var(--body);color:#7e9a8c;display:flex;justify-content:space-between;gap:2cqw}'
-    '.tick{margin-top:18px;overflow:hidden;white-space:nowrap;background:#08150f;color:#eef5ef;border-radius:4px;border:1px solid #1d3a30;font:600 17px var(--disp);letter-spacing:.06em;text-transform:uppercase}'
-    '.tick div{display:inline-block;padding:10px 0;animation:tk 38s linear infinite}.tick span{margin:0 22px}.tick em{font-style:normal;color:#ffb020;margin-right:6px}'
+    '.stats>div{border-top:1px solid #2E4C9C;padding-top:2cqw}.stats b{display:block;font:700 7cqw/1 var(--disp);color:#8FB0FF;white-space:nowrap}'
+    '.stats span{font:400 3cqw var(--body);color:#AFBCD6}'
+    '.card .ft{font:500 2.8cqw var(--body);color:#9FB0CC;display:flex;justify-content:space-between;gap:2cqw}'
+    '.tick{margin-top:18px;overflow:hidden;white-space:nowrap;background:#0B1324;color:#F1F4F9;border-radius:4px;border:1px solid #2A3A66;font:600 17px var(--disp);letter-spacing:.06em;text-transform:uppercase}'
+    '.tick div{display:inline-block;padding:10px 0;animation:tk 38s linear infinite}.tick span{margin:0 22px}.tick em{font-style:normal;color:#8FB0FF;margin-right:6px}'
     '@keyframes tk{from{transform:translateX(0)}to{transform:translateX(-50%)}}'
     '@media (prefers-reduced-motion:reduce){.tick div{animation:none}.tick{overflow-x:auto}}'
-    '.empty{font:500 4cqw var(--body);color:#9fb7ab;margin:auto 0}')
+    '.empty{font:500 4cqw var(--body);color:#AFBCD6;margin:auto 0}')
 
 
 def _md(d):
@@ -781,7 +820,7 @@ def week_page(store, roster, d_from, d_to, rule=None):
     prev = compute(store, roster, (f - datetime.timedelta(days=span)).isoformat(), (f - datetime.timedelta(days=1)).isoformat(), rule, 'all')
     pv = {m['name']: m['total'] for m in prev['members']}
     order = [m['name'] for m in roster.get('members', [])]
-    color = lambda n: WEEK_COLORS[order.index(n) % len(WEEK_COLORS)] if n in order else WEEK_COLORS[0]
+    color = lambda n: '#5B86EC'                 # one color for all: no made-up silks
     ms = [m for m in b['members'] if m['starts']]
     top = ms[:3]
     res = roster.get('residency') or (roster.get('code') or '').upper()
@@ -791,11 +830,13 @@ def week_page(store, roster, d_from, d_to, rule=None):
         slots = [(top[1], 2), (top[0], 1), (top[2], 3)]
     else:
         slots = [(m, i + 1) for i, m in enumerate(top)]
-    pod = ''.join('<div%s style="--c:%s"><div class="n">%d</div><div class="t">%s</div><div class="s">%s pts &middot; %dW %dP %dS</div></div>'
-                  % (' class="p1"' if (r == 1 and len(top) >= 3) else '', color(m['name']), r, _X(m['name']), _X(('%g' % m['total'])), m['wins'], m['seconds'], m['thirds'])
+    fit = lambda name, most, room: '%.2fcqw' % min(most, room / max(len(name), 1))   # long names shrink to fit their box instead of breaking mid-word
+    pod = ''.join('<div%s style="--c:%s"><div class="n">%d</div><div class="t" style="font-size:%s">%s</div><div class="s">%s pts &middot; %sW %sP %sS</div></div>'
+                  % (' class="p1"' if (r == 1 and len(top) >= 3) else '', color(m['name']), r, fit(m['name'], 4.6, 36 if r == 1 else 31), _X(m['name']),
+                     format(int(m['total']), ',') if m['total'] == int(m['total']) else _X('%g' % m['total']), format(m['wins'], ','), format(m['seconds'], ','), format(m['thirds'], ','))
                   for m, r in slots)
     jump = max(ms, key=lambda m: m['total'] - pv.get(m['name'], 0), default=None)
-    jump_txt = _X(jump['name']) if jump and (jump['total'] - pv.get(jump['name'], 0)) > 0 else '&ndash;'
+    jump_txt = ('<em style="font-style:normal;font-size:%.2fcqw">%s</em>' % (min(7, 46.0 / max(len(jump['name']), 1)), _X(jump['name']))) if jump and (jump['total'] - pv.get(jump['name'], 0)) > 0 else '&ndash;'
     elig = [m for m in ms if m['starts'] >= 3]
     best = max(elig, key=lambda m: (m['wins'] + m['seconds'] + m['thirds']) / float(m['starts']), default=None)
     itm = '%.1f%%' % (100.0 * (best['wins'] + best['seconds'] + best['thirds']) / best['starts']) if best else '&ndash;'
@@ -828,11 +869,11 @@ LOOKS = ('auto', 'dark', 'light', 'paper')
 TOTE_SORTS = ('pts', 'w', 'itm', 'earn')
 LIVE_SORTS = TOTE_SORTS + ('win',)
 TOTE_SORT_NAMES = {'pts': 'Points', 'w': 'Wins', 'itm': 'ITM %', 'earn': 'Earnings'}
-_LIGHT = '--bg:#e9eeec;--panel:#fff;--panel2:#f4f7f6;--ink:#10211b;--mute:#566a62;--line:#d3dcd8;--led:#14573f;--accent:#14573f;--accent-ink:#fff;--w:#c8362b;--pl:#8d9aa1;--sh:#2a5bd7;'
-_DARK = '--bg:#0a1310;--panel:#111e19;--panel2:#16271f;--ink:#e9f0eb;--mute:#8ea69b;--line:#233830;--led:#ffb020;--accent:#ffb020;--accent-ink:#1a1200;--w:#f0675a;--pl:#c3cfd4;--sh:#6b98ff;'
+_LIGHT = '--bg:#F3F5FA;--panel:#fff;--panel2:#F4F7FD;--ink:#0E1628;--mute:#586273;--line:#DDE2E9;--led:#1D4ED8;--accent:#1D4ED8;--accent-ink:#fff;--w:#173B9E;--pl:#586273;--sh:#7C5CE6;--warn:#9a6200;'
+_DARK = '--bg:#0E141E;--panel:#182030;--panel2:#1B2333;--ink:#F1F4F9;--mute:#9AA5B6;--line:#2A3344;--led:#A9C0F5;--accent:#2F62DE;--accent-ink:#fff;--w:#A9C0F5;--pl:#C5CCD8;--sh:#C3B4F7;--warn:#f0b24b;'
 _PAPER = '--bg:#f1eee4;--panel:#fbfaf6;--panel2:#f1eee4;--ink:#1c1b17;--mute:#5d5a4e;--line:#cfc9b6;--led:#7a1f1f;--accent:#7a1f1f;--accent-ink:#fff;--w:#a3262a;--pl:#6f6a58;--sh:#1f4e8c;--disp:Georgia,"Times New Roman",serif;--body:Georgia,"Times New Roman",serif;'
 TOTE_CSS = (
-    ':root{' + _LIGHT + '--disp:"Barlow Condensed","Arial Narrow",Arial,sans-serif;--body:"Barlow",system-ui,-apple-system,"Segoe UI",sans-serif}'
+    FONTS_CSS + ':root{' + _LIGHT + '--disp:' + _FIRA + ';--body:' + _FIRA + '}'
     '@media (prefers-color-scheme:dark){html[data-look="auto"]{' + _DARK + 'color-scheme:dark}}'
     'html[data-look="dark"]{' + _DARK + 'color-scheme:dark}html[data-look="light"]{' + _LIGHT + '}html[data-look="paper"]{' + _PAPER + '}'
     '*{box-sizing:border-box}html,body{margin:0}body{background:var(--bg);color:var(--ink);font:15px/1.5 var(--body);padding:12px}'
@@ -900,11 +941,11 @@ def tote_inner(store, roster, d_from, d_to, rule=None, sort='pts', base=''):
     rows.sort(key=lambda r: (tuple(-x for x in key(r)), r['name'].lower()))
     body = []
     for i, r in enumerate(rows):
-        body.append('<tr class="row" tabindex="0" aria-expanded="false"><td><span class="rank">%d</span><span class="who"><span class="silk" style="background:%s"></span>%s</span> <span class="mut">%d stable%s</span></td>'
-                    '<td>%d</td><td class="wcol">%d</td><td class="pcol">%d</td><td class="scol">%d</td><td class="fcol">%d</td><td class="fcol">%d</td><td>%.1f%%</td><td>%.1f%%</td><td>$%s</td><td>%s</td><td>%s</td><td class="pts">%s</td></tr>'
-                    % (i + 1, r['color'], _X(r['name']), r['stables'], '' if r['stables'] == 1 else 's', r['n'], r['w'], r['p'], r['s'], r['f4'], r['f5'], _pctf(r['w'], r['n']), r['itm'],
-                       format(r['earn'], ','), format(r['bps'], ','), _spark(r['weekly'], r['color']), _X('%g' % r['pts'])))
-        body.append('<tr class="exp" hidden><td colspan="13"><div class="cols">'
+        body.append('<tr class="row" tabindex="0" aria-expanded="false"><td><span class="rank">%d</span><span class="who">%s</span> <span class="mut">%d stable%s</span></td>'
+                    '<td>%d</td><td class="wcol">%d</td><td class="pcol">%d</td><td class="scol">%d</td><td class="fcol">%d</td><td class="fcol">%d</td><td>%.1f%%</td><td>%.1f%%</td><td>$%s</td><td>%s</td><td class="pts">%s</td></tr>'
+                    % (i + 1, _X(r['name']), r['stables'], '' if r['stables'] == 1 else 's', r['n'], r['w'], r['p'], r['s'], r['f4'], r['f5'], _pctf(r['w'], r['n']), r['itm'],
+                       format(r['earn'], ','), _spark(r['weekly'], 'var(--led)'), _X('%g' % r['pts'])))
+        body.append('<tr class="exp" hidden><td colspan="12"><div class="cols">'
                     '<div><div class="k">Win / Place / Show</div><div class="stack" role="img" aria-label="%d wins, %d seconds, %d thirds"><i style="width:%.1f%%;background:var(--w)"></i><i style="width:%.1f%%;background:var(--pl)"></i><i style="width:%.1f%%;background:var(--sh)"></i></div>'
                     '<div class="mut" style="margin-top:4px">%d wins, %d seconds, %d thirds from %d starts</div></div>'
                     '<div><div class="k">Place %%</div><div class="v">%.1f%%</div></div><div><div class="k">Show %%</div><div class="v">%.1f%%</div></div>'
@@ -914,7 +955,7 @@ def tote_inner(store, roster, d_from, d_to, rule=None, sort='pts', base=''):
     segs = ''.join('<a href="%ssort=%s" %s>%s</a>' % (base, k, 'aria-current="true"' if k == sort else '', TOTE_SORT_NAMES[k]) for k in TOTE_SORTS)
     sub = '%s to %s, %d &middot; all races &middot; sorted by %s' % (_md(f), _md(t), t.year, TOTE_SORT_NAMES[sort].lower())
     table = ('<div class="scroll"><table><thead><tr><th>Member</th><th>Starts</th><th class="wcol">Win</th><th class="pcol">Place</th><th class="scol">Show</th><th class="fcol">4th</th><th class="fcol">5th</th>'
-             '<th>Win %</th><th>ITM %</th><th>Earnings</th><th title="Breeding points earned">BPs</th><th>8 weeks</th><th>Pts</th></tr></thead><tbody>' + ''.join(body) + '</tbody></table></div>') if rows else '<div class="none">No results in these dates yet.</div>'
+             '<th>Win %</th><th>ITM %</th><th>Earnings</th><th>8 weeks</th><th>Pts</th></tr></thead><tbody>' + ''.join(body) + '</tbody></table></div>') if rows else '<div class="none">No results in these dates yet.</div>'
     return sub, segs, table
 
 
@@ -1106,7 +1147,7 @@ def route(app, method, path, q, headers, body=b''):
                     page = live_page(st, q)
                 script = "; script-src 'unsafe-inline'" if (q.get('board') or 'tote') == 'tote' else ''
                 return 200, 'text/html; charset=utf-8', page, {
-                    'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com" + script + "; frame-ancestors *",
+                    'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'" + script + "; frame-ancestors *",
                     'Cache-Control': 'public, max-age=300'}
             with app.lock:
                 if path in ('/api/residency/roster', '/api/residency/board', '/api/residency/polls', '/api/residency/rating', '/api/residency/embed', '/api/residency/export'):

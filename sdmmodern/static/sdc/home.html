@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Sim Data Center</title>
+<link rel="preload" href="/sdc/fonts/fira-sans-800.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/sdc/fonts/fira-sans-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/sdc/sdc.css">
+<script src="/sdc/sdc.js"></script>
+</head>
+<body>
+<div id="sdc-top"></div>
+<main id="main" tabindex="-1"></main>
+<div id="sdc-foot"></div>
+<script>
+(function () {
+'use strict';
+var S = window.SDC, esc = S.esc, num = S.num, I = S.I;
+var main = document.getElementById('main');
+var H = null, HERR = '', INFO = {};
+
+S.enter('home', S.SITE.short + ' home');
+
+function form() {
+  var box = document.getElementById('home-form');
+  if (box) S.bigSearch(box, { k: S.get('k', 'horse') });
+}
+
+function facts(phone) {
+  if (!INFO.entries) return '';
+  return '<div class="facts"><span><b>' + num(INFO.entries) + '</b>runners</span><span><b>' + num(INFO.races) + '</b>races</span><span><b>' + num(INFO.horses) + '</b>horses</span>' +
+    (phone ? '' : '<span><b>' + S.date(INFO.first_date) + ' to ' + S.date(INFO.last_date) + '</b>the race data</span>') + '</div>' +
+    (phone ? '<p class="fine">' + esc(S.rangeText(INFO)) + '</p>' : '');
+}
+
+var SPD_COLS = ['rk', 'horse', 'trainer', 'sp', 'fin', 'date', 'race', 'dist', 'surf', 'type'];
+
+function speedsBlock(phone) {
+  if (!H) return '<p class="sub-p" role="status">' + (HERR ? esc(HERR) : 'Loading the list&hellip;') + '</p>';
+  var s = H.speeds, rows = s.rows || [];
+  var span = S.date(s.first_date) + ' to ' + S.date(s.last_date);
+  if (!rows.length) return '<p class="sub-p">No races in the last 30 days.</p>';
+  if (phone) {
+    return '<p class="sub-p">' + span + '. Tap a card for the race, or a name for the horse or trainer.</p>' +
+      '<div class="cards">' + rows.slice(0, 4).map(function (r) { return S.raceCard(r, 'list'); }).join('') + '</div>' +
+      '<div class="more"><a class="btn block" href="' + esc(S.hrefList('best-speeds')) + '">Open the whole list' + I.next + '</a></div>';
+  }
+  return '<div class="tscroll">' + S.raceTable(rows, { cols: SPD_COLS, sortKey: 'sp', sortDir: 'desc', plain: true }) + '</div>';
+}
+
+function rankBlock(phone) {
+  if (!H) return '<p class="sub-p" role="status">' + (HERR ? esc(HERR) : 'Loading the list&hellip;') + '</p>';
+  var rows = H.rankings.rows || [];
+  if (!rows.length) return '<p class="sub-p">No trainer has enough starts for a rating yet this year.</p>';
+  if (phone) {
+    return '<div class="cards">' + rows.slice(0, 4).map(function (r, i) { return S.rankCard(r, i + 1, 'by rating'); }).join('') + '</div>' +
+      '<div class="more"><a class="btn block" href="' + esc(S.hrefList('trainer-rankings')) + '">Open the whole list' + I.next + '</a></div>';
+  }
+  return '<div class="tscroll">' + S.raceTable(rows, { cols: S.RANK_COLS, defs: S.RANK_DEFS, sortKey: 'rate', sortDir: 'desc', plain: true }) + '</div>';
+}
+
+function render() {
+  S.header({ nav: 'home' });
+  var phone = S.phone();
+  if (!phone) {
+    main.innerHTML = '<section class="home-hero"><div class="wrap">' +
+      '<h1>Look up a horse, a trainer or a race</h1>' +
+      '<p class="lede">Race history and past performances for every horse, trainer and race in the game.</p>' +
+      '<div id="home-form"></div><div id="h-facts"></div></div></section>' +
+      '<section class="sec" id="lists"><div class="wrap home-grid"><div>' +
+      '<div class="sec-head"><div><h2>Quick lists</h2></div></div><div id="h-menu"></div></div>' +
+      '<div><div class="sec-head"><div><h2>Best speeds, last 30 days</h2><p id="h-spd-d"></p></div>' +
+      '<a class="more-link" href="' + esc(S.hrefList('best-speeds')) + '">Open the whole list' + I.next + '</a></div><div id="h-spd"></div></div>' +
+      '</div></section>' +
+      '<section class="sec last" id="trainers"><div class="wrap">' +
+      '<div class="sec-head"><div><h2>Trainer rankings this year</h2><p id="h-rank-d"></p></div>' +
+      '<a class="more-link" href="' + esc(S.hrefList('trainer-rankings')) + '">Open the whole list' + I.next + '</a></div><div id="h-rank"></div>' + S.KEYS_D + '</div></section>';
+  } else {
+    main.innerHTML = '<section class="m-home"><h1>Search</h1><p class="lede">A horse, a trainer or a race.</p><div id="home-form"></div><div id="h-facts"></div></section>' +
+      '<section class="m-sec" id="lists"><h2>Quick lists</h2><div id="h-menu"></div></section>' +
+      '<section class="m-sec" id="speeds"><h2>Best speeds, last 30 days</h2><div id="h-spd"></div></section>' +
+      '<section class="m-sec" id="trainers"><h2>Trainer rankings this year</h2><p class="sub-p" id="h-rank-d"></p><div id="h-rank"></div>' + S.KEYS_M + '</section>';
+  }
+  form();
+  fill();
+}
+/* the counts and the two lists arrive after the form: fill them in without touching what is being typed */
+function fill() {
+  var phone = S.phone(), R = H && H.rankings;
+  var put = function (id, html) { var e = document.getElementById(id); if (e) e.innerHTML = html; };
+  S.footer(document.getElementById('sdc-foot'), INFO);
+  put('h-facts', facts(phone));
+  put('h-menu', S.quickMenu(H));
+  put('h-spd-d', H ? S.date(H.speeds.first_date) + ' to ' + S.date(H.speeds.last_date) + '. The first 8 of the list.' : '');
+  put('h-spd', speedsBlock(phone));
+  var rd = document.getElementById('h-rank-d');
+  if (rd) { rd.innerHTML = R ? 'By Trainer Rating in ' + esc(R.year) + ', out of 100, for trainers with ' + num(R.rating_min) + ' or more starts.' + (phone ? '' : ' The top 8 of ' + num(R.rated) + ' rated.') : ''; rd.hidden = !R; }
+  put('h-rank', rankBlock(phone));
+}
+
+var t0 = performance.now();
+render();
+Promise.all([S.info(), S.home().catch(function (e) { HERR = e.message; return null; })]).then(function (x) {
+  INFO = x[0] || {}; H = x[1];
+  fill();
+  document.documentElement.dataset.ready = String(Math.round(performance.now() - t0));
+});
+S.onMode(render);
+})();
+</script>
+</body>
+</html>
