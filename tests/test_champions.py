@@ -40,11 +40,11 @@ def make_db(folder):
     for i in range(10):
         race('2026-03-%02d' % (i + 1), 'GI', 500000, 'O-3+', [(ACE, 1, 110 + i)])
     # BOB and CAL: the same record, so the same score; BOB beat CAL when they met
-    for d in ('2026-04-01', '2026-04-08'):
-        race(d, 'G2', 200000, 'O-3+', [(BOB, 1, 100), (CAL, 2, 99)] if d == '2026-04-01' else [(CAL, 1, 100), (BOB, 3, 99)])
-    race('2026-04-15', 'G2', 200000, 'O-3+', [(CAL, 3, 98), (BOB, 2, 99)])
-    race('2026-04-22', 'G2', 200000, 'O-3+', [(BOB, 1, 98)])
-    race('2026-04-23', 'G2', 200000, 'O-3+', [(CAL, 1, 98)])
+    race('2026-04-01', 'G2', 200000, 'O-3+', [(BOB, 1, 99), (CAL, 2, 99)])
+    race('2026-04-08', 'G2', 200000, 'O-3+', [(CAL, 1, 99), (BOB, 3, 99)])
+    race('2026-04-15', 'G2', 200000, 'O-3+', [(CAL, 3, 99), (BOB, 2, 99)])
+    race('2026-04-22', 'G2', 200000, 'O-3+', [(BOB, 1, 99)])
+    race('2026-04-23', 'G2', 200000, 'O-3+', [(CAL, 1, 99)])
     # MARE: wins a $3M G1 against males many times: she crosses over into the open title
     for i in range(8):
         race('2026-05-%02d' % (i + 1), 'GI', 3000000, 'O-3+', [(MARE, 1, 115)])
@@ -54,10 +54,15 @@ def make_db(folder):
     # two-year-olds and a three-year-old gelding
     race('2026-07-01', 'G3', 100000, 'O-2', [(COLT2, 1, 90), (FILLY2, 2, 89)])
     race('2026-07-02', 'MS', 30000, 'F-2', [(FILLY2, 1, 85)])
-    race('2026-07-03', 'Alw', 40000, 'O-3', [(GELD3, 1, 95)], size=4)
+    race('2026-07-05', 'Alw', 30000, 'O-2', [(COLT2, 2, 88), (FILLY2, 3, 86)])
+    race('2026-07-06', 'Alw', 30000, 'O-2', [(COLT2, 1, 91)])
+    for d in ('2026-07-03', '2026-07-10', '2026-07-17'):
+        race(d, 'Alw', 40000, 'O-3', [(GELD3, 1, 95)], size=4)
     race('2026-07-04', 'Alw', 40000, 'O-3+', [(OLD, 1, 95)])
     # last year: counts for 2025 only
     race('2025-06-01', 'GI', 6000000, 'O-3', [(CAL, 1, 120)])
+    race('2025-06-15', 'G2', 300000, 'O-3', [(CAL, 2, 112)])
+    race('2025-07-01', 'Alw', 40000, 'O-3', [(CAL, 1, 105)])
     race('2025-01-05', 'Alw', 40000, 'O-3', [(BOB, 2, 90)])
     db.commit()
     return st
@@ -85,8 +90,9 @@ class Points(unittest.TestCase):
 
     def test_consistency_and_age(self):
         self.assertEqual(CH.consistency(2, 2, 2), 0)
-        self.assertAlmostEqual(CH.consistency(10, 4, 7), 8)
-        self.assertAlmostEqual(CH.consistency(10, 2, 0), 2.5)
+        self.assertAlmostEqual(CH.consistency(10, 4, 7), 0.83)
+        self.assertAlmostEqual(CH.consistency(10, 2, 0), 0.24)
+        self.assertAlmostEqual(CH.consistency(10, 10, 10), 1)
         self.assertEqual(CH.crop_age(250026543, 2026), 4)
         self.assertEqual(CH.crop_age(2700000001, 2026), None if len('2700000001') < 9 else 2026 - 1997 - 27)
         self.assertIsNone(CH.crop_age(1234567, 2026))
@@ -115,24 +121,32 @@ class Season(unittest.TestCase):
         C.data_version = lambda: (date_to_week(datetime.date(2017, 6, 26), *self.st.anchor()), date_to_week(datetime.date(2019, 3, 1), *self.st.anchor()), 0)
         self.assertEqual(C.years(), [2019, 2018])                    # a year the data starts halfway through is left out
 
-    def test_best_eight_count(self):
+    def test_ratings(self):
         d = self.s.rows[ACE]
-        self.assertEqual(d[0], '4')
-        self.assertEqual(d[3], 10)                       # 10 starts
-        self.assertAlmostEqual(d[1], 80 + 8)             # 8 races of 10, plus full consistency
-        self.assertEqual(len(self.C.races(ACE, self.s)), 8)
+        self.assertEqual((d[0], d[2]), ('4', 10))        # division, starts
+        self.assertTrue(0 <= d[1] <= 100)
+        self.assertGreater(d[1], self.s.rows[BOB][1])   # ten G1 wins beat two G2 wins
+        self.assertEqual(self.s.order['4'][0], ACE)
+        self.assertEqual(len(self.C.races(ACE, self.s)), 6)        # the biggest results shown: 6
+        self.assertTrue(all(0 <= r[1] <= 100 for r in self.s.rows.values()))
+
+    def test_rating_tops_out_at_100(self):
+        ref = (10.0, 4e6, 110.0, 100.0)                  # best record, earnings and speeds in the pool, and the middle speed
+        self.assertEqual(CH.rate((10.0, 10.0, 4e6, 110.0, 1.0), ref), 100)
+        self.assertEqual(CH.rate((40.0, 40.0, 9e6, 125.0, 1.0), ref), 100)     # past the pool's best: still 100
+        self.assertEqual(CH.rate((0.0, 0.0, 0.0, 90.0, 0.0), ref), 0)          # slower than the middle: 0 for speed
 
     def test_head_to_head_breaks_a_tie(self):
-        self.assertEqual(self.s.rows[BOB][1], self.s.rows[CAL][1])
+        self.assertAlmostEqual(self.s.rows[BOB][1], self.s.rows[CAL][1])
         o = self.s.order['4']
         self.assertLess(o.index(BOB), o.index(CAL))     # BOB finished ahead 2 times of 3
 
     def test_crossover_needs_both_parts(self):
         self.assertEqual(self.s.rows[MARE][0], '4f')
-        self.assertTrue(self.s.rows[MARE][8] and self.s.rows[MARE][9])
+        self.assertTrue(self.s.rows[MARE][7] and MARE in self.s.cross)
         self.assertIn(MARE, self.s.order['4'])          # also ranked in the open title
         self.assertIn(MARE, self.s.order['4f'])
-        self.assertFalse(self.s.rows[QUEEN][8])         # fillies-only wins: no gate
+        self.assertFalse(self.s.rows[QUEEN][7])         # fillies-only wins: no gate
         self.assertNotIn(QUEEN, self.s.order['4'])
         self.assertIn(MARE, self.s.order['hoty'])
         self.assertEqual(self.s.order['hoty'][0], MARE)  # 8 $3M wins against males, +25% each
@@ -142,13 +156,12 @@ class Season(unittest.TestCase):
         self.assertEqual(self.s.rows[FILLY2][0], '2f')
         self.assertEqual(self.s.rows[GELD3][0], '3')
         self.assertNotIn(OLD, self.s.rows)              # age unknown
-        self.assertEqual(self.s.rows[CAL][3], 4)         # the 2025 race is not in 2026
+        self.assertEqual(self.s.rows[CAL][2], 4)         # the 2025 races are not in 2026
 
     def test_last_year_separately(self):
         s25 = self.C.season(2025, wait=True)
-        self.assertEqual(sorted(s25.rows), [BOB, CAL])
+        self.assertEqual(sorted(s25.rows), [CAL])         # BOB ran once in 2025: fewer than 3 starts, not rated
         self.assertEqual(s25.rows[CAL][0], '3')          # a 3-year-old in 2025
-        self.assertAlmostEqual(s25.rows[CAL][1], 20)
 
     def test_summary(self):
         sm = self.C.summary(2026)
@@ -159,12 +172,17 @@ class Season(unittest.TestCase):
         self.assertEqual(hoty['rows'][0]['hid'], MARE)
         self.assertEqual(hoty['rows'][0]['name'], 'MARE <B>')             # raw: the page escapes it
         self.assertTrue(hoty['rows'][0]['races'])
-        self.assertTrue(all(r['open'] >= r['pts'] for r in hoty['rows'][0]['races']))
+        self.assertTrue(hoty['rows'][0]['races'])
         bb = sm['beat_the_boys']
         self.assertEqual([b['hid'] for b in bb], [MARE])
         self.assertTrue(bb[0]['crossed'])
         self.assertEqual(bb[0]['qual']['purse'], 3000000)
         self.assertEqual(sm['most_g1']['hid'], ACE)
+
+    def test_answers_carry_no_method(self):
+        blob = json.dumps([self.C.summary(2026), self.C.division_page(2026, '4', 0, 20), self.C.horse(MARE, 2026)])
+        for word in ('"pts"', '"open"', '"how"', '"weights"', '"parts"', '"cons"', '"rec"', '"spd"', '"best":'):
+            self.assertNotIn(word, blob)
 
     def test_division_page(self):
         p = self.C.division_page(2026, '4', 0, 10)
@@ -181,7 +199,7 @@ class Season(unittest.TestCase):
     def test_horse(self):
         h = self.C.horse(ACE, 2026)
         self.assertTrue(h['found'])
-        self.assertEqual((h['div'], h['place'], h['counted']), ('4', self.s.order['4'].index(ACE) + 1, 8))
+        self.assertEqual((h['div'], h['place']), ('4', self.s.order['4'].index(ACE) + 1))
         self.assertEqual(h['years'], [dict(year=2026, starts=10)])
         self.C.season(2025, wait=True)
         c = self.C.horse(CAL, 2025)
@@ -189,6 +207,8 @@ class Season(unittest.TestCase):
         self.assertEqual([y['year'] for y in c['years']], [2026, 2025])
         self.assertFalse(self.C.horse(ACE, 2025)['found'])
         self.assertFalse(self.C.horse(999999999, 2026)['found'])
+        o = self.C.horse(OLD, 2026)
+        self.assertEqual((o['found'], o['starts']), (False, 1))
 
     def test_rebuilt_when_the_data_changes(self):
         C = CH.Champions(self.st.path, self.st.anchor())

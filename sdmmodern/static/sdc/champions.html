@@ -34,12 +34,13 @@ var TROPHY = '<span class="trophy" aria-hidden="true"><svg width="26" height="26
 function who(r) { return (r.age != null ? r.age + 'yo ' : '') + (r.sex_word || ''); }
 function horse(r) { return S.horseLink(r.hid, r.name, 'lk'); }
 function million(p) { var m = p / 1e6; return '$' + (m % 1 ? m.toFixed(1) : String(m)) + 'M'; }
-function chip(rc, opened) {
-  var t = esc(rc.cls || '') + (rc.purse >= 1e6 ? ' ' + million(rc.purse) : '') + ' ' + S.ordn(rc.fin);
+/* one of a horse's biggest results: class, purse, finish; the date, field and speed on hover */
+function chip(rc) {
+  var t = esc(rc.cls || '') + (rc.purse >= 1e6 ? ' ' + million(rc.purse) : '') + ' <b>' + S.ordn(rc.fin) + '</b>';
   var tip = S.date(rc.date) + ', ' + money(rc.purse) + ', ' + S.ordn(rc.fin) + ' of ' + num(rc.size) + (rc.sp ? ', speed ' + S.sp(rc.sp) : '');
-  return '<a class="rchip" href="' + esc(S.hrefRace(rc.racenum)) + '" title="' + esc(tip) + '">' + t + ' <b>' + f1(opened ? rc.open : rc.pts) + '</b></a>';
+  return '<a class="rchip" href="' + esc(S.hrefRace(rc.racenum)) + '" title="' + esc(tip) + '">' + t + '</a>';
 }
-function chips(list, opened) { return (list || []).map(function (rc) { return chip(rc, opened); }).join(''); }
+function chips(list) { return (list || []).map(chip).join(''); }
 function href(o) {
   var p = new URLSearchParams();
   var y = o.year != null ? o.year : D.year;
@@ -73,13 +74,13 @@ function drawSummary() {
   var crossed = bb.filter(function (b) { return b.crossed; });
   var close = bb[0];
   var score = lead ? cell('Horse of the Year leader', f1(lead.score), horse(lead) + ' <span style="color:var(--mute)">' + esc(who(lead)) + '</span>') : '';
-  score += cell('Horses scored', num(D.horses), 'every horse that ran ' + yearWord());
+  score += cell('Horses rated', num(D.horses), 'every horse with 3 or more starts ' + yearWord());
   if (D.most_g1) score += cell('Most G1 wins', num(D.most_g1.g1w), S.horseLink(D.most_g1.hid, D.most_g1.name, 'lk'));
   score += cell('Fillies over to the open titles', num(crossed.length), crossed.length ? crossed.map(function (b) { return esc(S.tc(b.name)); }).join(', ') : close ? esc(S.tc(close.name)) + ' came closest, ' + close.pct + '%' : 'none tried');
   var title = D.year === D.current ? 'Champions this year' : 'Champions of ' + D.year;
-  var lede = dates() + '. Every horse gets one score for the season from its best ' + D.how.best + ' races, in one division by age and sex. Fillies and mares make the open titles only by beating the boys at the top.';
+  var lede = dates() + '. Every horse with 3 or more starts gets one championship rating for the season, out of 100, in one division by age and sex. Fillies and mares make the open titles only by beating the boys at the top.';
   var html = head(title, lede, score, '<span class="tag fill">Quick list</span><span>' + esc(S.SITE.name) + '</span>');
-  html += '<section class="sec"><div class="wrap"><div class="sec-head"><div><h2>Horse of the Year</h2><p>Ranked by open score. Ties go to whoever finished ahead when they met, then to the 3 best speed figures.</p></div>' +
+  html += '<section class="sec"><div class="wrap"><div class="sec-head"><div><h2>Horse of the Year</h2><p>The top 3 of each open title, plus any filly or mare who crossed over, rated against each other. Ties go to whoever finished ahead when they met.</p></div>' +
     '<a class="more-link" href="' + esc(href({ full: true, div: 'hoty', page: 0 })) + '">The whole ballot' + I.next + '</a></div>';
   if (lead) {
     var side = H.rows.slice(1, 5).map(function (r, i) {
@@ -88,14 +89,14 @@ function drawSummary() {
     html += '<div class="ch-hoty"><div class="hcard">' + TROPHY + '<p class="hk">Horse of the Year, ' + (D.year === D.current ? 'leading' : D.year) + '</p>' +
       '<h3>' + S.lk(S.hrefHorse(lead.hid), esc(S.tc(lead.name)), '') + '</h3><p class="hsub">' + esc(who(lead)) + (lead.trainer ? ' &middot; trainer ' + S.trainerLink(lead.trainer, 'lk q') : '') +
       ' &middot; ' + (divs[lead.div] && divs[lead.div].rows[0] && divs[lead.div].rows[0].hid === lead.hid ? 'leads ' : 'in ') + esc((divs[lead.div] || {}).title || '') + '</p>' +
-      '<div class="hbig"><b>' + f1(lead.score) + '</b><span>open score, best ' + D.how.best + ' races plus consistency</span></div>' +
-      '<dl class="hfacts"><div><dt>' + D.year + ' starts</dt><dd>' + num(lead.starts) + '</dd></div><div><dt>' + D.year + ' wins</dt><dd>' + num(lead.wins) + '</dd></div><div><dt>G1 wins</dt><dd>' + num(lead.g1w) + '</dd></div><div><dt>Best speeds</dt><dd>' + f1(lead.sp3) + '</dd></div></dl>' +
-      '<p class="rchips">Races counted (' + (lead.races || []).length + ' of up to ' + D.how.best + '): ' + chips(lead.races, true) + '</p></div>' +
-      '<div class="hcard"><p class="hk">The rest of the ballot</p><p class="hsub" style="margin:4px 0 6px">The top 3 of each open division, plus any filly or mare who crossed over</p>' + (side || '<p class="dempty">No one else yet.</p>') + '</div></div>';
+      '<div class="hbig"><b>' + f1(lead.score) + '</b><span>championship rating, out of 100</span></div>' +
+      '<dl class="hfacts"><div><dt>' + D.year + ' starts</dt><dd>' + num(lead.starts) + '</dd></div><div><dt>' + D.year + ' wins</dt><dd>' + num(lead.wins) + '</dd></div><div><dt>G1 wins</dt><dd>' + num(lead.g1w) + '</dd></div><div><dt>Earned</dt><dd>' + money(lead.earned) + '</dd></div></dl>' +
+      '<p class="rchips">Biggest results: ' + chips(lead.races) + '</p></div>' +
+      '<div class="hcard"><p class="hk">The rest of the ballot</p><p class="hsub" style="margin:4px 0 6px">The top 3 of each open title, plus any filly or mare who crossed over</p>' + (side || '<p class="dempty">No one else yet.</p>') + '</div></div>';
   } else {
-    html += '<p class="dempty">No horse has scored ' + yearWord() + ' yet.</p>';
+    html += '<p class="dempty">No horse is rated ' + yearWord() + ' yet.</p>';
   }
-  html += '</div></section><section class="sec"><div class="wrap"><div class="sec-head"><div><h2>The divisions</h2><p>One score per horse, best ' + D.how.best + ' races. A name opens the horse; Full results lists every horse in the division.</p></div></div><div class="ch-divs">';
+  html += '</div></section><section class="sec"><div class="wrap"><div class="sec-head"><div><h2>The divisions</h2><p>One championship rating per horse, out of 100. A name opens the horse; Full results lists every rated horse in the division.</p></div></div><div class="ch-divs">';
   KEYS.slice(1).forEach(function (k) {
     var d = divs[k] || { rows: [], count: 0, title: SHORT[k], sub: '' }, w = d.rows[0];
     html += '<div class="dcard"><h3>' + esc(d.title) + '</h3><p class="dsub">' + esc(d.sub) + '</p>';
@@ -108,45 +109,36 @@ function drawSummary() {
     html += '<a class="dmore" href="' + esc(href({ full: true, div: k, page: 0 })) + '">Full results<small>' + esc(S.pl(d.count, 'horse')) + '</small>' + I.next + '</a></div>';
   });
   html += '</div></div></section>';
-  html += '<section class="sec"><div class="wrap"><div class="sec-head"><div><h2>Beat the boys</h2><p>A filly or mare also joins her age group&rsquo;s open title if she won a G1 against males, or ran 1st or 2nd in a $1M race against males, <b>and</b> her open score reaches ' + Math.round(100 * D.how.gate) + '% of the best male&rsquo;s. These are the ones who did the first part ' + yearWord() + '.</p></div></div>';
+  html += '<section class="sec last"><div class="wrap"><div class="sec-head"><div><h2>Beat the boys</h2><p>A filly or mare also joins her age group&rsquo;s open title if she won a G1 against males, or ran 1st or 2nd in a $1M race against males, <b>and</b> she rates close to the best male of her age. These are the ones who did the first part ' + yearWord() + '.</p></div></div>';
   if (bb.length) {
-    html += '<div class="tscroll"><table class="t gtab"><thead><tr><th scope="col" class="l">Filly or mare</th><th scope="col" class="l">Beat males in</th><th scope="col">Her open score</th><th scope="col">Needed</th><th scope="col" class="l">How close</th><th scope="col" class="l">Best male, score</th><th scope="col" class="l">Into the open title?</th></tr></thead><tbody>' +
+    html += '<div class="tscroll"><table class="t gtab"><thead><tr><th scope="col" class="l">Filly or mare</th><th scope="col" class="l">Beat males in</th><th scope="col">Her rating against the males</th><th scope="col">Needed</th><th scope="col" class="l">How close</th><th scope="col" class="l">Best male, rating</th><th scope="col" class="l">Into the open title?</th></tr></thead><tbody>' +
       bb.map(function (b) {
         var qd = b.qual ? S.lk(S.hrefRace(b.qual.racenum), esc(b.qual.cls) + ' ' + money(b.qual.purse) + ', ' + (b.qual.fin === 1 ? 'won' : '2nd') + ', ' + S.date(b.qual.date)) : '';
-        var open = SHORT[b.div.charAt(0)], own = SHORT[b.div];
-        return '<tr><td class="l">' + S.horseLink(b.hid, b.name, 'lk') + '<span class="tag">' + esc(b.age + 'yo') + '</span></td><td class="l">' + qd + '</td><td><b>' + f1(b.open_score) + '</b></td><td>' + f1(b.need) + '</td>' +
+        var open = SHORT[b.div.charAt(0)];
+        return '<tr><td class="l">' + S.horseLink(b.hid, b.name, 'lk') + '<span class="tag">' + esc(b.age + 'yo') + '</span></td><td class="l">' + qd + '</td><td><b>' + f1(b.score) + '</b></td><td>' + f1(b.need) + '</td>' +
           '<td class="l"><span class="gbar" role="img" aria-label="' + b.pct + '% of the score needed"><i style="width:' + b.pct + '%"></i></span><span class="gpct">' + b.pct + '%</span></td>' +
           '<td class="l">' + S.horseLink(b.best_hid, b.best_name, 'lk') + ', ' + f1(b.best_score) + '</td>' +
-          '<td class="l">' + (b.crossed ? '<span class="yes">Yes</span> &middot; ranked in Champion ' + esc(open) + ' too' : '<span class="no">No</span> &middot; stays in Champion ' + esc(own)) + '</td></tr>';
+          '<td class="l">' + (b.crossed ? '<span class="yes">Yes</span>, also ranked in ' + esc(open) : '<span class="no">No</span>') + '</td></tr>';
       }).join('') + '</tbody></table></div>';
   } else {
     html += '<p class="dempty">No filly or mare beat males in a G1 or a $1M race ' + yearWord() + '.</p>';
   }
-  html += '</div></section>' + howSec();
+  html += '</div></section>';
   main.innerHTML = html;
 }
-function howSec() {
-  var h = D.how;
-  return '<section class="sec last"><div class="wrap"><div class="sec-head"><div><h2>How the points work</h2><p>The same rules for every horse, from the race data only.</p></div></div><div class="how4">' +
-    '<div><b>One race</b><p>Class (' + esc(h.cls) + ') &times; big race (' + esc(h.big) + ') &times; finish share &times; field size (' + esc(h.field) + ').</p></div>' +
-    '<div><b>Finish share</b><p>' + esc(h.share) + '.</p></div>' +
-    '<div><b>The season</b><p>Best ' + h.best + ' races, plus ' + esc(h.cons) + '.</p></div>' +
-    '<div><b>Open score</b><p>For Horse of the Year and for fillies and mares against males: ' + esc(h.open) + '.</p></div></div></div></section>';
-}
-
 /* ---- full results for one title */
 function drawFull() {
   var t = D.division, isH = t.key === 'hoty';
-  var lede = esc(t.sub) + '. ' + dates() + '. ' + (isH ? 'The ' + num(D.total) + ' horses on the ballot, by open score.' : 'Every one of the ' + num(D.total) + ' horses in this division that ran ' + yearWord() + ', by score.') +
-    ' Best ' + D.how.best + ' races count; each chip is one race and its points.';
+  var lede = esc(t.sub) + '. ' + dates() + '. ' + (isH ? 'The ' + num(D.total) + ' horses on the ballot, by championship rating.' : 'Every one of the ' + num(D.total) + ' rated horses in this division ' + yearWord() + ', by championship rating.') +
+    ' Each chip is one of the horse&rsquo;s biggest results; point at it for the date, field and speed.';
   var html = head(esc(t.title), lede, '', '<span class="tag fill">Champions</span><span>Full results</span>');
   var tabs = '<nav class="ytabs ttabs" aria-label="Title">' + D.titles.map(function (x) {
     return '<a href="' + esc(href({ full: true, div: x.key, page: 0 })) + '"' + (x.key === t.key ? ' aria-current="page"' : '') + '>' + esc(SHORT[x.key]) + '</a>';
   }).join('') + '</nav>';
   var first = D.page * D.per;
   var rows = D.rows.map(function (r) {
-    return '<tr><td>' + r.rank + '</td><td class="l">' + horse(r) + '<span class="tag">' + esc(who(r)) + '</span></td><td class="l">' + S.trainerLink(r.trainer, 'lk q') + '</td><td class="b">' + f1(r.score) + '</td><td>' + num(r.starts) + '</td><td>' + num(r.wins) + '</td><td>' + num(r.g1w) + '</td><td>' + f1(r.sp3) + '</td>' +
-      '<td class="l" style="white-space:normal;min-width:380px">' + (chips(r.races, isH) || '<span class="q">no race scored</span>') + '</td></tr>';
+    return '<tr><td>' + r.rank + '</td><td class="l">' + horse(r) + '<span class="tag">' + esc(who(r)) + '</span></td><td class="l">' + S.trainerLink(r.trainer, 'lk q') + '</td><td class="b">' + f1(r.score) + '</td><td>' + num(r.starts) + '</td><td>' + num(r.wins) + '</td><td>' + num(r.g1w) + '</td><td>' + money(r.earned) + '</td>' +
+      '<td class="l" style="white-space:normal;min-width:340px">' + (chips(r.races) || '<span class="q">no stakes result</span>') + '</td></tr>';
   }).join('');
   var shown = D.rows.length ? (D.per === 100 ? num(first + 1) + ' to ' + num(first + D.rows.length) : 'Top ' + D.rows.length) + ' of ' + num(D.total) : 'No horse matches';
   var segBtn = function (n, label) { return '<a href="' + esc(href({ full: true, per: n, page: 0, q: D.q })) + '"' + (D.per === n ? ' aria-current="page"' : '') + '>' + label + '</a>'; };
@@ -159,10 +151,10 @@ function drawFull() {
   html += '<section class="sec last"><div class="wrap">' + tabs +
     '<form class="toolbar" role="search" data-f><label class="filter">' + I.search + '<input type="search" name="q" value="' + esc(D.q || '') + '" placeholder="Find a horse in this list" aria-label="Find a horse in this list"></label>' +
     (D.q ? '<a class="lk" href="' + esc(href({ full: true, page: 0 })) + '">Show everyone</a>' : '') + '</form>' +
-    '<div class="tscroll"><table class="t"><thead><tr><th scope="col">#</th><th scope="col" class="l">Horse</th><th scope="col" class="l">Trainer</th><th scope="col">' + (isH ? 'Open score' : 'Score') + '</th><th scope="col">Starts</th><th scope="col">Wins</th><th scope="col">G1 wins</th><th scope="col">Best speeds</th><th scope="col" class="l">Races counted</th></tr></thead><tbody>' +
+    '<div class="tscroll"><table class="t"><thead><tr><th scope="col">#</th><th scope="col" class="l">Horse</th><th scope="col" class="l">Trainer</th><th scope="col">Rating</th><th scope="col">Starts</th><th scope="col">Wins</th><th scope="col">G1 wins</th><th scope="col">Earned</th><th scope="col" class="l">Biggest results</th></tr></thead><tbody>' +
     (rows || '<tr><td colspan="9" class="l">No horse matches.</td></tr>') + '</tbody></table></div>' +
     '<div class="chpage"><span>' + shown + '</span>' + nav + '<span class="seg" role="group" aria-label="How many to show">' + segBtn(10, 'Top 10') + segBtn(20, 'Top 20') + segBtn(100, 'All, 100 a page') + '</span></div>' +
-    '</div></section>' + howSec();
+    '</div></section>';
   main.innerHTML = html;
   var f = main.querySelector('[data-f]');
   f.addEventListener('submit', function (e) { e.preventDefault(); var v = f.q.value.trim().slice(0, 40); S.go(href({ full: true, page: 0, q: v })); });

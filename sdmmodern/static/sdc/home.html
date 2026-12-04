@@ -114,7 +114,7 @@ function fill() {
   put('h-menu', S.quickMenu(menuData()));
   var cs = document.getElementById('champs');
   if (cs) cs.hidden = !CH;
-  put('h-champ-d', CH ? 'Who leads each title now, ' + S.date(CH.first_date) + ' to ' + S.date(CH.through) + '. Best ' + CH.how.best + ' races plus consistency.' : '');
+  put('h-champ-d', CH ? 'Who leads each title now, ' + S.date(CH.first_date) + ' to ' + S.date(CH.through) + '. Championship ratings, out of 100.' : '');
   put('h-champ', champBlock());
   put('h-spd-d', H ? S.date(H.speeds.first_date) + ' to ' + S.date(H.speeds.last_date) + '. The first 8 of the list.' : '');
   put('h-spd', speedsBlock(phone));

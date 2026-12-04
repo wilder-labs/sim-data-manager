@@ -1,13 +1,11 @@
 """Horse of the Year and the division champions, worked out from the race database only.
 
-One score per horse per calendar year, in one division by age and sex:
-  2yo, 3yo, 4 and up; colts, horses and geldings together, fillies and mares together.
-Race points = class x big race x finish share x field. A horse's score is its best 8 races plus up to 8 points for
-consistency. The open score (Horse of the Year, crossover) discounts fillies-only and one-age races and rewards a
-filly or mare who runs top 3 against males. Agreed with Jef, Dec 3 2026 (see horse-of-the-year.md).
+One championship rating per horse per calendar year, 0 to 100, in one division by age and sex (2yo, 3yo, 4 and up;
+colts, horses and geldings together, fillies and mares together). The rating's make-up stays inside the program:
+the answers sent to pages carry ratings and places, never the parts or weights (Jef, Dec 3 2026).
 
-A season takes a pass over that year's entries, about 20 seconds for a full year, so it is built in a background
-thread on its own read-only connection and kept until the race data changes. Nothing here writes to the database.
+A season takes a pass over that year's entries, a few seconds, so it is built in a background thread on its own
+read-only connection and kept until the race data changes. Nothing here writes to the database.
 """
 import datetime
 import sqlite3
@@ -16,9 +14,11 @@ import time
 
 from .store import week_to_date, date_to_week, split_racenum
 
-VERSION = 1
+VERSION = 2
+MIN_STARTS = 3                              # fewer starts in the year: not rated
+W = dict(rec=35, earn=20, spd=30, cons=15)  # the rating's parts; never sent to a page
 BEST = 8                                    # races that count
-GATE = 0.9                                  # a filly's open score must reach 90% of the best male's
+GATE = 0.9                                  # a filly's rating against the males must reach 90% of the best male's
 CLASS = {'GI': 10, 'G1': 10, 'G2': 6, 'G3': 4, 'Stk': 3}
 SHARE_TOP = {1: 1.0, 2: 0.6, 3: 0.4, 4: 0.2}
 SHARE = {1: 1.0, 2: 0.5, 3: 0.25}
@@ -31,15 +31,6 @@ DIVS = (('hoty', 'Horse of the Year', 'Any age, the best open record'),
         ('4f', 'Champion Older Filly or Mare', '4 and up, fillies and mares'))
 DIV_KEYS = tuple(k for k, _, _ in DIVS)
 TITLES = {k: t for k, t, _ in DIVS}
-HOW = dict(best=BEST, gate=GATE,
-           cls='G1 10, G2 6, G3 4, stakes 3, allowance or starter 1, claiming or maiden 0.5',
-           big='purse $3M or more x2, $1M or more x1.5',
-           share='G1 and $1M races: 1st 100%, 2nd 60%, 3rd 40%, 4th 20%. Others: 1st 100%, 2nd 50%, 3rd 25%',
-           field='0.7 + 0.3 x runners (up to 10) / 10',
-           cons='up to 5 points for win rate (full at 40%) and 3 for in the money (full at 70%), with 3 starts or more',
-           open='fillies-only races x0.75, one-age races x0.9, a filly or mare top 3 against males x1.25')
-
-
 def race_class(restr):
     if restr in CLASS:
         return CLASS[restr]
@@ -71,9 +62,28 @@ def open_points(pts, age, sex, fin):
 
 
 def consistency(starts, wins, itm):
-    if starts < 3:
+    """0 to 1: win rate (full at 50%) and in-the-money rate (full at 80%)."""
+    if starts < MIN_STARTS:
         return 0.0
-    return 5 * min(1.0, wins / starts / 0.4) + 3 * min(1.0, itm / starts / 0.7)
+    return 0.6 * min(1.0, wins / starts / 0.5) + 0.4 * min(1.0, itm / starts / 0.8)
+
+
+def pool(stats, hids, opened=False):
+    """The marks a pool of horses is measured against: best race record, best earnings, fastest and middle speeds."""
+    if not hids:
+        return None
+    k = 1 if opened else 0
+    sps = sorted(stats[h][3] for h in hids)
+    return (max(stats[h][k] for h in hids) or 1.0, max(stats[h][2] for h in hids) or 1.0, sps[-1], sps[len(sps) // 2])
+
+
+def rate(st, ref, opened=False):
+    """A rating, 0 to 100, for one horse's season against a pool. st: (record, open record, earned, best speeds, consistency)."""
+    mrec, mearn, top, mid = ref
+    rec = st[1 if opened else 0] / mrec
+    earn = (st[2] / mearn) ** 0.5 if st[2] > 0 else 0.0
+    spd = max(0.0, min(1.0, (st[3] - mid) / (top - mid))) if top > mid else 0.0
+    return W['rec'] * min(1.0, rec) + W['earn'] * min(1.0, earn) + W['spd'] * spd + W['cons'] * st[4]
 
 
 def crop_age(hid, year):
@@ -92,8 +102,16 @@ def division(age, sex):
 
 
 class Season:
-    """One year's scores, kept in memory. rows: hid -> (div, score, open score, starts, wins, in the money, G1 wins,
-    average of the 3 best speeds, beat males at the top, crossed over, sex). order: title -> hids, best first."""
+    """One year's ratings, kept in memory.
+    rows: hid -> (division, rating, starts, wins, in the money, G1 wins, best speeds, beat males at the top, sex, earned)
+    vs: hid -> a filly or mare's rating against the males of her age (only those who beat males at the top)
+    open: hid -> rating for Horse of the Year. order: title -> hids, best first. cross: fillies and mares in an open title."""
+
+    def __init__(self, year, first_week, last_week, through, rows, order, vs, opn, cross):
+        self.year, self.first_week, self.last_week, self.through = year, first_week, last_week, through
+        self.rows, self.order, self.vs, self.open, self.cross = rows, order, vs, opn, cross
+        self.built = time.time()
+        self.summary = None
 
     def place(self, dv, hid):
         try:
@@ -101,10 +119,15 @@ class Season:
         except ValueError:
             return None
 
-    def __init__(self, year, first_week, last_week, through, rows, order):
-        self.year, self.first_week, self.last_week, self.through = year, first_week, last_week, through
-        self.rows, self.order = rows, order
-        self.built = time.time()
+    def score(self, dv, hid):
+        """A horse's rating as shown in a title's list, to one decimal."""
+        if dv == 'hoty':
+            v = self.open.get(hid)
+        elif hid in self.cross and dv in ('2', '3', '4'):
+            v = self.vs.get(hid)
+        else:
+            v = self.rows[hid][1]
+        return None if v is None else round(v, 1)
 
 
 class Champions:
@@ -200,14 +223,15 @@ class Champions:
         w0, w1 = self.bounds(year)
         db = self.db()
         H = {}
-        q = ('SELECT e.hid, h.sex, e.fin, e.sp, r.restr, r.purse, r.age, r.size FROM entries e '
+        q = ('SELECT e.hid, h.sex, e.fin, e.sp, r.restr, r.purse, r.age, r.size, e.earn FROM entries e '
              'JOIN races r ON r.racenum = e.racenum JOIN horses h ON h.hid = e.hid WHERE e.racenum >= ? AND e.racenum < ?')
-        for hid, sex, fin, sp, restr, purse, age, size in db.execute(q, (w0, w1 + 1)):
+        for hid, sex, fin, sp, restr, purse, age, size, earn in db.execute(q, (w0, w1 + 1)):
             h = H.get(hid)
             if h is None:
-                h = H[hid] = [sex, 0, 0, 0, 0, [], [], [], False]   # sex, starts, wins, itm, g1w, speeds, pts, open pts, gate
+                h = H[hid] = [sex, 0, 0, 0, 0, [], [], [], False, 0.0]   # sex, starts, wins, itm, g1w, speeds, pts, open pts, gate, earned
             f = fin or 0
             h[1] += 1
+            h[9] += earn or 0
             if f == 1:
                 h[2] += 1
                 if restr in ('GI', 'G1'):
@@ -222,47 +246,61 @@ class Champions:
                 h[7].append(open_points(p, age, sex, f))
             if sex == 'F' and (age or '').startswith('O-') and ((restr in ('GI', 'G1') and f == 1) or ((purse or 0) >= 1000000 and 1 <= f <= 2)):
                 h[8] = True
-        rows, order = {}, {k: [] for k in DIV_KEYS}
-        for hid, (sex, st, w, itm, g1, sps, pts, ops, gate) in H.items():
+        rows, stats, order = {}, {}, {k: [] for k in DIV_KEYS}
+        for hid, (sex, st, w, itm, g1, sps, pts, ops, gate, earn) in H.items():
             dv = division(crop_age(hid, year), sex)
-            if dv is None:
+            if dv is None or st < MIN_STARTS or not sps:
                 continue
-            cons = consistency(st, w, itm)
-            d = round(sum(sorted(pts, reverse=True)[:BEST]) + cons, 1)
-            o = round(sum(sorted(ops, reverse=True)[:BEST]) + cons, 1)
-            sp3 = round(sum(sorted(sps, reverse=True)[:3]) / max(1, min(3, len(sps))), 1) if sps else 0.0
-            rows[hid] = (dv, d, o, st, w, itm, g1, sp3, gate, False, sex)
+            sp3 = round(sum(sorted(sps, reverse=True)[:3]) / min(3, len(sps)), 1)
+            stats[hid] = (sum(sorted(pts, reverse=True)[:BEST]), sum(sorted(ops, reverse=True)[:BEST]), earn, sp3, consistency(st, w, itm))
+            rows[hid] = [dv, 0.0, st, w, itm, g1, sp3, gate, sex, round(earn)]
             order[dv].append(hid)
-        key = lambda hid: (-rows[hid][1], -rows[hid][7], hid)
+        H = None
+        for dv in ('2', '2f', '3', '3f', '4', '4f'):
+            ref = pool(stats, order[dv])
+            for hid in order[dv]:
+                rows[hid][1] = rate(stats[hid], ref)
+        rows = {h: tuple(r) for h, r in rows.items()}
+        key = lambda hid: (-rows[hid][1], -rows[hid][6], hid)
         for dv in ('2', '2f', '3', '3f', '4', '4f'):
             order[dv].sort(key=key)
-            self._h2h(order[dv], rows, w0, w1, 1)
-        # crossover: a filly or mare who beat males at the top and reached 90% of the best male's open score
+            self._h2h(order[dv], lambda h: rows[h][1], w0, w1)
+        # a filly or mare who beat males at the top is also rated against the males of her age, on the open record;
+        # within 90% of the best male's rating, she is ranked in the open title too
+        vs, cross = {}, set()
         for g in ('2', '3', '4'):
-            males = order[g]
-            best = max((rows[x][2] for x in males[:200]), default=0)
+            males = list(order[g])
+            if not males:
+                continue
+            ref = pool(stats, males)
+            best = rows[males[0]][1]
             for hid in order[g + 'f']:
-                r = rows[hid]
-                if r[8] and best and r[2] >= GATE * best:
-                    rows[hid] = r[:9] + (True, r[10])
-                    males.append(hid)
-            males.sort(key=lambda hid: (-(rows[hid][2] if rows[hid][9] else rows[hid][1]), -rows[hid][7], hid))
+                if rows[hid][7]:
+                    vs[hid] = rate(stats[hid], ref, opened=True)
+                    if vs[hid] >= GATE * best:
+                        cross.add(hid)
+                        order[g].append(hid)
+            if any(h in cross for h in order[g]):
+                sc = lambda h: vs[h] if h in cross else rows[h][1]
+                order[g].sort(key=lambda h: (-sc(h), -rows[h][6], h))
+        # Horse of the Year: the top 3 of each open title and any filly or mare who crossed over, rated together on the open record
+        everyone = [h for g in ('2', '3', '4') for h in order[g]]
+        ref = pool(stats, everyone, opened=True)
         noms = []
         for g in ('2', '3', '4'):
-            noms += [x for x in order[g][:3]] + [x for x in order[g][3:] if rows[x][9]]
-        noms = list(dict.fromkeys(noms))
-        noms.sort(key=lambda hid: (-rows[hid][2], -rows[hid][7], hid))
-        self._h2h(noms, rows, w0, w1, 2)
-        order['hoty'] = noms
+            noms += order[g][:3] + [h for h in order[g][3:] if h in cross]
+        opn = {h: rate(stats[h], ref, opened=True) for h in dict.fromkeys(noms)}
+        order['hoty'] = sorted(opn, key=lambda h: (-opn[h], -rows[h][6], h))
+        self._h2h(order['hoty'], lambda h: opn[h], w0, w1)
         through = week_to_date(min(w1, self.data_version()[1] or w1), self.aw, self.ad)
-        return Season(year, w0, w1, through, rows, order)
+        return Season(year, w0, w1, through, rows, order, vs, opn, cross)
 
-    def _h2h(self, lst, rows, w0, w1, col):
-        """Equal scores near the top: whoever finished ahead when they met goes first."""
+    def _h2h(self, lst, score, w0, w1):
+        """Equal ratings near the top: whoever finished ahead when they met goes first."""
         db = self.db()
         for i in range(min(len(lst), 100) - 1):
             a, b = lst[i], lst[i + 1]
-            if rows[a][col] != rows[b][col]:
+            if score(a) != score(b):
                 continue
             r = db.execute('SELECT SUM(x.fin < y.fin AND x.fin > 0), SUM(y.fin < x.fin AND y.fin > 0) FROM entries x JOIN entries y '
                            'ON y.racenum = x.racenum AND y.hid = ? WHERE x.hid = ? AND x.racenum >= ? AND x.racenum < ?',
@@ -286,44 +324,37 @@ class Champions:
                               'ORDER BY e.racenum DESC LIMIT 1', (hid, w1 + 1)).fetchone()
         return r[0] if r else ''
 
-    def races(self, hid, s, opened=False):
-        """The races that count for one horse in a season, best first, with their points."""
-        db = self.db()
+    def races(self, hid, s, n=6):
+        """A horse's biggest results of the season, for the pages: class, purse, finish, field. No points."""
         out = []
-        sex = None
-        for rn, wk, fin, sp, restr, purse, age, size, dist, surf, sx in db.execute(
-                'SELECT e.racenum, e.week, e.fin, e.sp, r.restr, r.purse, r.age, r.size, r.dist, r.surf, h.sex FROM entries e '
-                'JOIN races r ON r.racenum = e.racenum JOIN horses h ON h.hid = e.hid WHERE e.hid = ? AND e.racenum >= ? AND e.racenum < ?',
+        for rn, wk, fin, sp, restr, purse, size, dist, surf in self.db().execute(
+                'SELECT e.racenum, e.week, e.fin, e.sp, r.restr, r.purse, r.size, r.dist, r.surf FROM entries e '
+                'JOIN races r ON r.racenum = e.racenum WHERE e.hid = ? AND e.racenum >= ? AND e.racenum < ?',
                 (hid, s.first_week, s.last_week + 1)):
             p = race_points(restr, purse, fin, size)
-            if not p:
-                continue
-            o = open_points(p, age, sx, fin)
-            out.append(dict(racenum=rn, date=week_to_date(wk, self.aw, self.ad).isoformat(), fin=fin, sp=round(sp, 2) if sp else None,
-                            cls={'GI': 'G1'}.get(restr, restr), purse=purse, size=size, dist=dist, surf=surf, age=age,
-                            pts=round(p, 1), open=round(o, 1)))
-        out.sort(key=lambda r: -(r['open'] if opened else r['pts']))
-        return out[:BEST]
+            if p:
+                out.append((p, dict(racenum=rn, date=week_to_date(wk, self.aw, self.ad).isoformat(), fin=fin, sp=round(sp, 2) if sp else None,
+                                    cls={'GI': 'G1'}.get(restr, restr), purse=purse, size=size, dist=dist, surf=surf)))
+        out.sort(key=lambda x: (-x[0], x[1]['date']))
+        return [r for _, r in out[:n]]
 
-    def _row(self, s, hid, rank, names, dv, chips=False):
+    def _row(self, s, hid, rank, names, dv, races=False):
         r = s.rows[hid]
-        g = r[0]
         age = crop_age(hid, s.year)
-        out = dict(rank=rank, hid=hid, name=names.get(hid, ''), age=age, sex_word=sex_word(r[10], age),
-                   div=g, score=(r[2] if dv == 'hoty' or (r[9] and dv in ('2', '3', '4')) else r[1]), div_score=r[1], open_score=r[2],
-                   starts=r[3], wins=r[4], itm=r[5], g1w=r[6], sp3=r[7], cross=r[9], trainer=self._trainer(hid, s.last_week))
-        if chips:
-            out['races'] = self.races(hid, s, opened=(dv == 'hoty'))
+        out = dict(rank=rank, hid=hid, name=names.get(hid, ''), age=age, sex_word=sex_word(r[8], age), div=r[0],
+                   score=s.score(dv, hid), starts=r[2], wins=r[3], itm=r[4], g1w=r[5], sp3=r[6], earned=r[9],
+                   cross=hid in s.cross, trainer=self._trainer(hid, s.last_week))
+        if races:
+            out['races'] = self.races(hid, s)
         return out
 
     def summary(self, year):
-        """The Champions page: Horse of the Year with the ballot, the top 5 of each division, Beat the boys."""
+        """The Champions page: Horse of the Year with the ballot, the top 5 of each title, Beat the boys."""
         s = self.season(year)
         if s is None:
             return self._pending(year)
-        if getattr(s, 'summary', None) is not None:
-            return s.summary
-        s.summary = self._summary(s, year)
+        if s.summary is None:
+            s.summary = self._summary(s, year)
         return s.summary
 
     def _summary(self, s, year):
@@ -332,36 +363,35 @@ class Champions:
             want.update(s.order[dv][:5])
         bb = self._beat_the_boys(s)
         want.update(x['hid'] for x in bb)
+        want.update(x['best_hid'] for x in bb)
+        most = max((h for h in s.rows if s.rows[h][5]), key=lambda h: (s.rows[h][5], s.rows[h][1]), default=None)
+        if most:
+            want.add(most)
         names = self._names(sorted(want))
         divs = []
         for k, t, sub in DIVS:
-            top = s.order[k][:5]
-            rows = [self._row(s, hid, i + 1, names, k, chips=(k == 'hoty' and i == 0)) for i, hid in enumerate(top)]
+            rows = [self._row(s, hid, i + 1, names, k, races=(k == 'hoty' and i == 0)) for i, hid in enumerate(s.order[k][:5])]
             divs.append(dict(key=k, title=t, sub=sub, count=len(s.order[k]), rows=rows))
         for b in bb:
-            b['name'] = names.get(b['hid'], '')
-            b['best_name'] = names.get(b['best_hid'], '') if b['best_hid'] in names else self._names([b['best_hid']]).get(b['best_hid'], '')
-        most = max((h for h in s.rows if s.rows[h][6]), key=lambda h: (s.rows[h][6], s.rows[h][1]), default=None)
+            b['name'], b['best_name'] = names.get(b['hid'], ''), names.get(b['best_hid'], '')
         return dict(ready=True, year=year, years=self.years(), current=self.current_year(), first_date=datetime.date(year, 1, 1).isoformat(),
-                    through=s.through.isoformat(), horses=len(s.rows), divisions=divs, beat_the_boys=bb, how=HOW,
-                    most_g1=(dict(hid=most, name=self._names([most]).get(most, ''), g1w=s.rows[most][6]) if most else None))
+                    through=s.through.isoformat(), horses=len(s.rows), divisions=divs, beat_the_boys=bb,
+                    most_g1=(dict(hid=most, name=names.get(most, ''), g1w=s.rows[most][5]) if most else None))
 
     def _beat_the_boys(self, s, n=6):
         out = []
         for g in ('2', '3', '4'):
-            males = [x for x in s.order[g] if not s.rows[x][9]]
-            best = max(males[:200], key=lambda x: s.rows[x][2], default=None)
-            if best is None:
+            males = [x for x in s.order[g] if x not in s.cross]
+            if not males:
                 continue
-            bs = s.rows[best][2]
+            best, bs = males[0], s.rows[males[0]][1]
+            need = GATE * bs
             for hid in s.order[g + 'f']:
-                r = s.rows[hid]
-                if not r[8]:
-                    continue
-                need = round(GATE * bs, 1)
-                out.append(dict(hid=hid, age=crop_age(hid, s.year), div=g + 'f', open_score=r[2], need=need, pct=min(100, round(100 * r[2] / need)) if need else 0,
-                                best_hid=best, best_score=bs, crossed=r[9], qual=self._qual(hid, s)))
-        out.sort(key=lambda x: (-x['open_score'] / (x['need'] or 1), x['hid']))
+                if hid in s.vs:
+                    v = s.vs[hid]
+                    out.append(dict(hid=hid, age=crop_age(hid, s.year), div=g + 'f', score=round(v, 1), need=round(need, 1), pct=min(100, round(100 * v / need)) if need else 0,
+                                    best_hid=best, best_score=round(bs, 1), crossed=hid in s.cross, qual=self._qual(hid, s)))
+        out.sort(key=lambda x: (-x['pct'], -x['score'], x['hid']))
         return out[:n]
 
     def _qual(self, hid, s):
@@ -375,7 +405,7 @@ class Champions:
         return dict(cls={'GI': 'G1'}.get(r[0], r[0]), purse=r[1], fin=r[2], date=week_to_date(r[3], self.aw, self.ad).isoformat(), racenum=r[4])
 
     def division_page(self, year, dv, page=0, per=10, q=''):
-        """Full results for one title: `per` rows (10, 20 or 100) from `page`, with each horse's counted races."""
+        """Full results for one title: `per` rows (10, 20 or 100) from `page`, with each horse's biggest results."""
         if dv not in DIV_KEYS:
             raise ValueError('no such title')
         s = self.season(year)
@@ -394,11 +424,11 @@ class Champions:
             hids = [(i, lst[i]) for i in range(page * per, min(len(lst), (page + 1) * per))]
             total = len(lst)
         names = self._names([h for _, h in hids])
-        rows = [self._row(s, hid, i + 1, names, dv, chips=True) for i, hid in hids]
+        rows = [self._row(s, hid, i + 1, names, dv, races=True) for i, hid in hids]
         t = dict(key=dv, title=TITLES[dv], sub=DIVS[DIV_KEYS.index(dv)][2])
         return dict(ready=True, year=year, years=self.years(), current=self.current_year(), through=s.through.isoformat(),
                     first_date=datetime.date(year, 1, 1).isoformat(), division=t, titles=[dict(key=k, title=tt) for k, tt, _ in DIVS],
-                    total=total, page=page, per=per, q=q, rows=rows, how=HOW)
+                    total=total, page=page, per=per, q=q, rows=rows)
 
     def horse_years(self, hid):
         """Starts in each calendar year, newest first: the horse page's year tabs."""
@@ -409,26 +439,24 @@ class Champions:
         return [dict(year=y, starts=n[y]) for y in sorted(n, reverse=True)]
 
     def horse(self, hid, year):
-        """One horse's championship line for a year: score, place in its division and in Horse of the Year, the races."""
+        """One horse's championship line for a year: rating, place in its title and for Horse of the Year, its biggest results."""
         yrs = self.horse_years(hid)
+        base = dict(ready=True, year=year, years=yrs, current=self.current_year())
         if not any(y['year'] == year for y in yrs):
-            return dict(ready=True, year=year, found=False, years=yrs, current=self.current_year())
+            return dict(base, found=False)
         s = self.season(year)
         if s is None:
             return dict(self._pending(year), years=yrs)
         r = s.rows.get(hid)
         if r is None:
-            return dict(ready=True, year=year, found=False, years=yrs, current=self.current_year())
+            st = next(y['starts'] for y in yrs if y['year'] == year)
+            return dict(base, found=False, starts=st, min_starts=MIN_STARTS)
         dv = r[0]
-        place = s.place(dv, hid)
-        out = dict(ready=True, year=year, found=True, years=yrs, current=self.current_year(), through=s.through.isoformat(), div=dv, title=TITLES[dv], score=r[1], open_score=r[2],
-                   place=(place + 1) if place is not None else None, of=len(s.order[dv]), cons=round(consistency(r[3], r[4], r[5]), 1),
-                   counted=0, races=self.races(hid, s))
-        out['counted'] = len(out['races'])
-        g = dv[0]
-        if r[9]:
-            out['open_place'] = (s.place(g, hid) or 0) + 1
-            out['open_title'] = TITLES[g]
+        out = dict(base, found=True, through=s.through.isoformat(), div=dv, title=TITLES[dv], score=round(r[1], 1),
+                   place=s.place(dv, hid) + 1, of=len(s.order[dv]), races=self.races(hid, s))
+        if hid in s.cross:
+            out['open_place'] = s.place(dv[0], hid) + 1
+            out['open_title'] = TITLES[dv[0]]
         hp = s.place('hoty', hid)
         if hp is not None:
             out['hoty_place'] = hp + 1

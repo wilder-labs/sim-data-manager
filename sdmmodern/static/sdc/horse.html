@@ -25,12 +25,12 @@ var YEAR = /^\d{4}$/.test(S.get('year', '')) ? Number(S.get('year', '')) : 0;
 /* ---- the championship line, the year tabs and the counted races (sdmmodern/champions.py) */
 function champLine() {
   var c = CHP;
-  if (!c || !c.ready || !c.found || !(c.score > 0)) return '';
+  if (!c || !c.ready || !c.found) return '';
   var t = c.place === 1 ? 'leads ' + esc(c.title) : S.ordn(c.place) + ' of ' + num(c.of) + ' in ' + esc(c.title);
   if (c.open_place) t += ', ' + (c.open_place === 1 ? 'leads ' : S.ordn(c.open_place) + ' in ') + esc(c.open_title);
   if (c.hoty_place) t += c.hoty_place === 1 ? ' and Horse of the Year' : ', ' + S.ordn(c.hoty_place) + ' for Horse of the Year';
   var champs = '/lists/champions' + (c.year !== c.current ? '?year=' + c.year : '');
-  var more = YEAR ? '<a class="lk" href="#champ">The races that count</a>' : '<a class="lk" href="' + esc(S.hrefHorse(id) + '&year=' + c.year + '#champ') + '">The races that count</a>';
+  var more = YEAR ? '<a class="lk" href="#champ">' + c.year + ' results</a>' : '<a class="lk" href="' + esc(S.hrefHorse(id) + '&year=' + c.year + '#champ') + '">' + c.year + ' results</a>';
   return '<p class="hline"><span class="tlab2">' + c.year + ' championship</span><b>' + S.f1(c.score) + '</b><span>' + t + '</span>' + more + '<a class="lk" href="' + esc(champs) + '">See the champions</a></p>';
 }
 function yearTabs() {
@@ -42,15 +42,17 @@ function yearTabs() {
 }
 function champSection(phone) {
   var c = CHP;
-  if (!YEAR || !c || !c.ready || !c.found || !(c.score > 0)) return '';
+  if (!YEAR || !c || !c.ready || !c.found) return '';
   var rows = (c.races || []).map(function (r) {
-    return '<tr><td class="l">' + S.lk(S.hrefRace(r.racenum), S.date(r.date)) + '</td><td class="l">' + esc(r.cls || '') + '</td><td>' + money(r.purse) + '</td><td class="l">' + S.ordn(r.fin) + '</td><td>' + num(r.size) + '</td><td>' + S.f1(r.dist) + '</td><td>' + sp(r.sp) + '</td><td class="b">' + S.f1(r.pts) + '</td></tr>';
+    return '<tr><td class="l">' + S.lk(S.hrefRace(r.racenum), S.date(r.date)) + '</td><td class="l">' + esc(r.cls || '') + '</td><td>' + money(r.purse) + '</td><td class="l"><b>' + S.ordn(r.fin) + '</b></td><td>' + num(r.size) + '</td><td>' + S.f1(r.dist) + '</td><td>' + sp(r.sp) + '</td></tr>';
   }).join('');
-  var p = 'The best ' + (c.counted >= 8 ? '8 races count' : '8 races count; ' + (c.counted === 1 ? 'one scores' : num(c.counted) + ' score')) + ', plus ' + S.f1(c.cons) + ' for consistency, for ' + S.f1(c.score) + '.';
-  var tbl = '<div class="tscroll"><table class="t"><thead><tr><th scope="col" class="l">Date</th><th scope="col" class="l">Class</th><th scope="col">Purse</th><th scope="col" class="l">Finish</th><th scope="col">Field</th><th scope="col">Furlongs</th><th scope="col">Speed</th><th scope="col">Points</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+  var place = c.place === 1 ? 'He leads' : 'He is ' + S.ordn(c.place) + ' of ' + num(c.of) + ' in';
+  if (D && D.rows.length && D.rows[0].sex === 'F') place = place.replace(/^He/, 'She');
+  var p = 'Championship rating ' + S.f1(c.score) + ' out of 100. ' + place + ' ' + esc(c.title) + '.' + (rows ? ' The biggest results of the year:' : '');
+  var tbl = rows ? '<div class="tscroll"><table class="t"><thead><tr><th scope="col" class="l">Date</th><th scope="col" class="l">Class</th><th scope="col">Purse</th><th scope="col" class="l">Finish</th><th scope="col">Field</th><th scope="col">Furlongs</th><th scope="col">Speed</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '';
   var champs = '/lists/champions' + (c.year !== c.current ? '?year=' + c.year : '');
-  if (phone) return '<section class="m-sec" id="champ"><h2>' + c.year + ' championship score</h2><p class="sub-p">' + p + '</p>' + tbl + '<div class="more"><a class="btn block" href="' + esc(champs) + '">See the champions' + I.next + '</a></div></section>';
-  return '<section class="sec" id="champ"><div class="wrap"><div class="sec-head"><div><h2>' + c.year + ' championship score</h2><p>' + p + '</p></div>' +
+  if (phone) return '<section class="m-sec" id="champ"><h2>' + c.year + ' championship</h2><p class="sub-p">' + p + '</p>' + tbl + '<div class="more"><a class="btn block" href="' + esc(champs) + '">See the champions' + I.next + '</a></div></section>';
+  return '<section class="sec" id="champ"><div class="wrap"><div class="sec-head"><div><h2>' + c.year + ' championship</h2><p>' + p + '</p></div>' +
     '<a class="more-link" href="' + esc(champs) + '">See the champions' + I.next + '</a></div>' + tbl + '</div></section>';
 }
 function champJump() { return champSection(false) ? '<a href="#champ">' + CHP.year + ' championship</a>' : ''; }
