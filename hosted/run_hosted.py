@@ -270,7 +270,8 @@ class Limiter:
 def build_handler(app, label, limiter, cache):
     from sdmmodern.server import make_handler
     H = make_handler(app)
-    site_name = os.environ.get('SITE_NAME') or 'Sim Data Center'
+    # Sim Data Center ships with the Sim Registry; the same files without it are Sim Data Manager. SITE_NAME overrides.
+    site_name = os.environ.get('SITE_NAME') or ('Sim Data Center' if HAS_REGISTRY else 'Sim Data Manager')
     site_json = json.dumps({'name': site_name, 'registry': bool(getattr(app, 'registry', None))}).encode()
     page_bytes = lambda b: b if site_name == 'Sim Data Center' else b.replace(b'Sim Data Center', site_name.encode('utf-8'))
     page_extra = (HIDE_JS.replace('%LABEL%', json.dumps(label)).replace('%NAME%', json.dumps(os.environ.get('SITE_NAME', '')))

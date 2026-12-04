@@ -334,6 +334,22 @@ class SiteName(unittest.TestCase):
 @unittest.skipIf(RH.HAS_REGISTRY, 'Sim Data Manager only: no Sim Registry')
 class NoRegistry(unittest.TestCase):
     """Sim Data Manager ships without the Sim Registry: its addresses answer 404 and the pages say so."""
+    def test_named_sim_data_manager(self):
+        import urllib.request
+        os.environ.pop('SITE_NAME', None)
+        RH.SDC_CACHE.clear()
+        app = SV.App(None)
+        app.registry = None
+        srv = ThreadingHTTPServer(('127.0.0.1', 0), RH.build_handler(app, 'test', RH.Limiter(), RH.AnswerCache()))
+        srv.daemon_threads = True
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        base = 'http://127.0.0.1:%d' % srv.server_address[1]
+        js = urllib.request.urlopen(base + '/sdc/sdc.js').read()
+        self.assertIn(b'/*SITE*/{"name": "Sim Data Manager", "registry": false}/*/SITE*/', js)
+        self.assertNotIn(b'Sim Data Center', urllib.request.urlopen(base + '/').read())
+        srv.shutdown()
+        RH.SDC_CACHE.clear()
+
     def test_registry_addresses_are_404(self):
         import urllib.request, urllib.error
         app = SV.App(None)

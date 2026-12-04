@@ -8,6 +8,8 @@ var S = window.SDC = {};
    so Sim Data Center and Sim Data Manager run the same files. */
 S.SITE = /*SITE*/{ "name": "Sim Data Center", "registry": true }/*/SITE*/;
 S.SITE.short = S.SITE.name.replace(/^Sim /, '');
+/* the home page's name in the trail: 'Data Center home' beside the Registry; just 'Home' on a site without it */
+S.SITE.home = S.SITE.registry ? S.SITE.short + ' home' : 'Home';
 
 /* ------------------------------------------------------------ theme (set before the page paints) */
 var THEME_KEY = 'sdc_theme';
@@ -350,7 +352,7 @@ window.addEventListener('pageshow', function (e) {
 function backTarget() {
   var list = S.trail || [], i = indexOf(list, S.pageKey);
   var prev = i > 0 ? list[i - 1] : null;
-  return prev ? { t: prev.t, u: prev.u, k: prev.k } : S.section === 'reg' ? { t: 'Registry home', u: S.REG, k: null } : { t: S.SITE.short + ' home', u: S.HOME, k: null };
+  return prev ? { t: prev.t, u: prev.u, k: prev.k } : S.section === 'reg' ? { t: 'Registry home', u: S.REG, k: null } : { t: S.SITE.home, u: S.HOME, k: null };
 }
 function wireBack(root) {
   root.querySelectorAll('a[data-back]').forEach(function (a) {
@@ -376,7 +378,7 @@ S.header = function (opts) {
   var reg = opts.section === 'reg';
   S.section = reg ? 'reg' : 'dc';
   var nv = function (id) { return opts.nav === id ? CUR : ''; };
-  var homeHref = reg ? S.REG : S.HOME, homeName = reg ? 'Registry home' : S.SITE.short + ' home';
+  var homeHref = reg ? S.REG : S.HOME, homeName = reg ? 'Registry home' : S.SITE.home;
   var sw = function (cls) {
     if (!S.SITE.registry) return '';                  /* no Sim Registry on this site: no switch */
     return '<nav class="' + cls + '" aria-label="Section"><a href="' + S.HOME + '"' + (reg ? '' : CUR) + '>' + (cls === 'm-switch' ? '<span>Data Center</span>' : 'Data Center') + '</a>' +
@@ -385,14 +387,16 @@ S.header = function (opts) {
   var holder = reg ? 'Search any horse or sire' : 'Search any horse, trainer or race';
   if (S.phone()) {
     top.innerHTML = '<a class="skip" href="#main">Skip to the page</a><header class="m-top">' +
-      '<a class="m-back" href="' + homeHref + '" data-back>' + I.back + '<span><small>Back to</small><b class="bk">' + homeName + '</b></span></a>' + sw('m-switch') +
+      '<a class="m-back" href="' + homeHref + '" data-back>' + I.back + '<span><small>Back to</small><b class="bk">' + homeName + '</b></span></a>' +
+      (S.SITE.registry ? sw('m-switch') : '<a class="m-brand" href="' + S.HOME + '">' + esc(S.SITE.name) + '</a>') +
       '</header><nav class="m-trail" aria-label="How you got here"><ol id="sdc-trail"></ol><button class="themebtn" type="button"></button></nav>';
   } else {
     var sub = reg
       ? '<nav class="sub" aria-label="Sim Registry"><a href="' + S.REG + '"' + nv('horses') + '>Horses</a><a href="' + S.SIRES + '"' + nv('sires') + '>Sires</a><a href="' + S.COMBO + '"' + nv('combo') + '>Combo finder</a></nav>'
       : '<nav class="sub" aria-label="' + esc(S.SITE.name) + '"><a href="' + S.HOME + '"' + nv('home') + '>Home</a><a href="' + S.LISTS + '"' + nv('lists') + '>Quick lists</a></nav>';
     top.innerHTML = '<a class="skip" href="#main">Skip to the page</a><header class="top"><div class="wrap top-in">' +
-      '<a class="brand" href="' + homeHref + '" aria-label="Sim, ' + homeName + '">Sim</a>' + sw('switch') + sub +
+      (S.SITE.registry ? '<a class="brand" href="' + homeHref + '" aria-label="Sim, ' + homeName + '">Sim</a>'
+        : '<a class="brand" href="' + homeHref + '" aria-label="' + esc(S.SITE.name) + ', home">' + esc(S.SITE.name) + '</a>') + sw('switch') + sub +
       '<form class="search" role="search" id="sdc-search" autocomplete="off">' + I.search +
       '<input type="search" name="q" placeholder="' + holder + '" aria-label="' + holder + '" aria-controls="sdc-sres" aria-expanded="false"><kbd aria-hidden="true">/</kbd>' +
       '<div class="sres" id="sdc-sres" hidden></div></form>' +

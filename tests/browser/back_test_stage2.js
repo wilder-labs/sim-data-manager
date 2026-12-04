@@ -31,7 +31,7 @@ const ok = (cond, msg) => { console.log((cond ? 'PASS ' : 'FAIL ') + msg); if (!
   await go(() => p.press('#home-form input[name=q]', 'Enter'));
   ok(path().startsWith('/search?k=horse&q=big'), 'results page opened: ' + path());
   ok(await p.isVisible('text=horses match'), 'a list of horses is shown');
-  ok(await backLabel() === 'Data Center home', 'Back names the home page: ' + await backLabel());
+  ok(['Data Center home', 'Home'].includes(await backLabel()), 'Back names the home page: ' + await backLabel());
   // filter the results: no Back step, and in the address under its own name
   const hs = await hlen();
   if (!phone) { await p.fill('#res input[data-q]', 'rebecca'); await p.waitForTimeout(400); ok(/rq=rebecca/.test(p.url()) && /q=big/.test(p.url()), 'results filter kept apart from the search words: ' + path()); }
@@ -52,7 +52,7 @@ const ok = (cond, msg) => { console.log((cond ? 'PASS ' : 'FAIL ') + msg); if (!
   await go(() => p.press('#home-form input[name=q]', 'Enter'));
   await p.waitForFunction(() => location.pathname === '/trainer', null, { timeout: 20000 }); await ready();
   ok(path().startsWith('/trainer?name=alabasta0'), 'one trainer found: straight to the trainer page: ' + path());
-  ok(await backLabel() === 'Data Center home', 'Back names home, not the search: ' + await backLabel());
+  ok(['Data Center home', 'Home'].includes(await backLabel()), 'Back names home, not the search: ' + await backLabel());
   await go(() => p.goBack());
   ok(/^\/(\?|$)/.test(path()), 'Back from the trainer lands on home in one step: ' + path());
 

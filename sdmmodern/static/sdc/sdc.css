@@ -1061,3 +1061,5 @@ td.rate{white-space:nowrap}td.rate b{font-weight:800;color:var(--good-ink)}
 :root[data-theme="dark"] .stile:first-child{background:linear-gradient(160deg,#25365F,#1A2848);border-color:#34497A}
 @media (max-width:1180px){.strip{grid-template-columns:repeat(4,minmax(0,1fr))}.ch-divs{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:759px){.ch-hoty,.ch-divs,.how4{grid-template-columns:1fr}.hfacts{grid-template-columns:repeat(2,minmax(0,1fr))}.hcard{padding:18px}.hcard h3{font-size:28px}.hbig b{font-size:42px}.strip{grid-template-columns:1fr 1fr}.trophy{width:44px;height:44px}.chpage .seg{margin-left:0}}
+.m-brand{flex:none;margin-left:auto;padding:0 8px;font-weight:800;font-size:18px;letter-spacing:-0.02em;color:var(--ink);text-decoration:none;line-height:44px}
+.m-back[hidden]+.m-brand{margin-left:0;padding-left:12px}
