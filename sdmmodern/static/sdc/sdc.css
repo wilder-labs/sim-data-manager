@@ -1063,10 +1063,14 @@ td.rate{white-space:nowrap}td.rate b{font-weight:800;color:var(--good-ink)}
 @media (max-width:759px){.ch-hoty,.ch-divs,.how4{grid-template-columns:1fr}.hfacts{grid-template-columns:repeat(2,minmax(0,1fr))}.hcard{padding:18px}.hcard h3{font-size:28px}.hbig b{font-size:42px}.strip{grid-template-columns:1fr 1fr}.trophy{width:44px;height:44px}.chpage .seg{margin-left:0}}
 .m-brand{flex:none;margin-left:auto;padding:0 8px;font-weight:800;font-size:18px;letter-spacing:-0.02em;color:var(--ink);text-decoration:none;line-height:44px}
 .m-back[hidden]+.m-brand{margin-left:0;padding-left:12px}
-/* wide tables: a scroll bar kept at the bottom of the window, and a soft edge where more columns are hidden */
-.hrail{position:sticky;bottom:0;z-index:6;overflow-x:auto;overflow-y:hidden;height:16px;margin-top:-1px;background:var(--bg);scrollbar-width:auto}
+/* wide tables: tighten to fit; if it still does not fit, a scroll bar above the table kept at the top of the window, and a soft edge where columns are hidden */
+.tscroll.fit1 .t thead th,.tscroll.fit1 .t thead .th{white-space:normal}
+.tscroll.fit1 .t th,.tscroll.fit1 .t td{padding-left:7px;padding-right:7px}
+.tscroll.fit2 .t th,.tscroll.fit2 .t td{padding-left:4px;padding-right:4px}
+.tscroll.fit2 .t td{font-size:13px}
+.hrail{position:sticky;top:0;z-index:6;overflow-x:auto;overflow-y:hidden;height:16px;margin-bottom:2px;background:var(--bg);scrollbar-width:auto}
 .hrail>div{height:1px}
-.hrail{scrollbar-color:var(--mute) var(--wash);border-top:1px solid var(--line)}
+.hrail{scrollbar-color:var(--mute) var(--wash)}
 .hrail::-webkit-scrollbar{height:14px}
 .hrail::-webkit-scrollbar-track{background:var(--wash)}
 .hrail::-webkit-scrollbar-thumb{background:var(--mute);border-radius:7px;border:3px solid var(--wash)}

@@ -1300,17 +1300,21 @@ S.tri = function (v, base) {
 S.raced = function (st) { if (!st || !st.first) return ''; var a = st.first.slice(0, 4), b = st.last.slice(0, 4); return a === b ? a : a + ' to ' + b; };
 
 /* ------------------------------------------------------------ wide tables
-   A table wider than its box scrolls sideways, but its own scroll bar sits under the last row, which on a long list
-   is out of sight. Every such table gets a second scroll bar that stays at the bottom of the window while the table
-   is on screen, and a soft edge on the side that has more columns. Desktop only; a phone swipes. */
+   A table wider than its space first tightens: headings wrap onto two lines and the cells close up (fit1), then the
+   text gets a little smaller (fit2). Only a table that still does not fit scrolls sideways, and then its scroll bar
+   sits above it and stays at the top of the window while the table is on screen. Desktop only; a phone swipes. */
+function over(box) { return box.scrollWidth > box.clientWidth + 2; }
 function railFor(box) {
-  var rail = box.nextElementSibling && box.nextElementSibling.classList.contains('hrail') ? box.nextElementSibling : null;
-  var wide = !S.phone() && box.scrollWidth > box.clientWidth + 2;
-  if (!wide) { if (rail) rail.remove(); box.classList.remove('cut-r', 'cut-l'); return; }
+  var rail = box.previousElementSibling && box.previousElementSibling.classList.contains('hrail') ? box.previousElementSibling : null;
+  box.classList.remove('fit1', 'fit2');
+  if (S.phone() || !over(box)) { if (rail) rail.remove(); box.classList.remove('cut-r', 'cut-l'); return; }
+  box.classList.add('fit1');
+  if (over(box)) box.classList.add('fit2');
+  if (!over(box)) { if (rail) rail.remove(); box.classList.remove('cut-r', 'cut-l'); return; }
   if (!rail) {
     rail = document.createElement('div'); rail.className = 'hrail'; rail.setAttribute('aria-hidden', 'true');
     rail.innerHTML = '<div></div>';
-    box.parentNode.insertBefore(rail, box.nextSibling);
+    box.parentNode.insertBefore(rail, box);
     var busy = false;
     rail.addEventListener('scroll', function () { if (busy) { busy = false; return; } busy = true; box.scrollLeft = rail.scrollLeft; });
     box.addEventListener('scroll', function () { edges(box); if (busy) { busy = false; return; } busy = true; rail.scrollLeft = box.scrollLeft; });
