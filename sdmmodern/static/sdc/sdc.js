@@ -1298,4 +1298,38 @@ S.tri = function (v, base) {
   return v > base ? '<span class="tri up" aria-label="above his overall" title="above his overall">&#9650;</span>' : '<span class="tri dn" aria-label="below his overall" title="below his overall">&#9660;</span>';
 };
 S.raced = function (st) { if (!st || !st.first) return ''; var a = st.first.slice(0, 4), b = st.last.slice(0, 4); return a === b ? a : a + ' to ' + b; };
+
+/* ------------------------------------------------------------ wide tables
+   A table wider than its box scrolls sideways, but its own scroll bar sits under the last row, which on a long list
+   is out of sight. Every such table gets a second scroll bar that stays at the bottom of the window while the table
+   is on screen, and a soft edge on the side that has more columns. Desktop only; a phone swipes. */
+function railFor(box) {
+  var rail = box.nextElementSibling && box.nextElementSibling.classList.contains('hrail') ? box.nextElementSibling : null;
+  var wide = !S.phone() && box.scrollWidth > box.clientWidth + 2;
+  if (!wide) { if (rail) rail.remove(); box.classList.remove('cut-r', 'cut-l'); return; }
+  if (!rail) {
+    rail = document.createElement('div'); rail.className = 'hrail'; rail.setAttribute('aria-hidden', 'true');
+    rail.innerHTML = '<div></div>';
+    box.parentNode.insertBefore(rail, box.nextSibling);
+    var busy = false;
+    rail.addEventListener('scroll', function () { if (busy) { busy = false; return; } busy = true; box.scrollLeft = rail.scrollLeft; });
+    box.addEventListener('scroll', function () { edges(box); if (busy) { busy = false; return; } busy = true; rail.scrollLeft = box.scrollLeft; });
+  }
+  rail.firstChild.style.width = box.scrollWidth + 'px';
+  rail.style.width = box.clientWidth + 'px';
+  edges(box);
+}
+function edges(box) {
+  box.classList.toggle('cut-r', box.scrollLeft + box.clientWidth < box.scrollWidth - 2);
+  box.classList.toggle('cut-l', box.scrollLeft > 2);
+}
+var railT = null;
+function rails() { clearTimeout(railT); railT = setTimeout(function () { document.querySelectorAll('.tscroll').forEach(railFor); }, 60); }
+S.rails = rails;
+if (window.MutationObserver) {
+  new MutationObserver(function (list) {
+    for (var i = 0; i < list.length; i++) { var t = list[i].target; if (!(t.classList && t.classList.contains('hrail'))) { rails(); return; } }
+  }).observe(document.documentElement, { childList: true, subtree: true });
+}
+window.addEventListener('resize', rails);
 })();

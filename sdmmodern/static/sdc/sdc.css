@@ -1063,3 +1063,15 @@ td.rate{white-space:nowrap}td.rate b{font-weight:800;color:var(--good-ink)}
 @media (max-width:759px){.ch-hoty,.ch-divs,.how4{grid-template-columns:1fr}.hfacts{grid-template-columns:repeat(2,minmax(0,1fr))}.hcard{padding:18px}.hcard h3{font-size:28px}.hbig b{font-size:42px}.strip{grid-template-columns:1fr 1fr}.trophy{width:44px;height:44px}.chpage .seg{margin-left:0}}
 .m-brand{flex:none;margin-left:auto;padding:0 8px;font-weight:800;font-size:18px;letter-spacing:-0.02em;color:var(--ink);text-decoration:none;line-height:44px}
 .m-back[hidden]+.m-brand{margin-left:0;padding-left:12px}
+/* wide tables: a scroll bar kept at the bottom of the window, and a soft edge where more columns are hidden */
+.hrail{position:sticky;bottom:0;z-index:6;overflow-x:auto;overflow-y:hidden;height:16px;margin-top:-1px;background:var(--bg);scrollbar-width:auto}
+.hrail>div{height:1px}
+.hrail{scrollbar-color:var(--mute) var(--wash);border-top:1px solid var(--line)}
+.hrail::-webkit-scrollbar{height:14px}
+.hrail::-webkit-scrollbar-track{background:var(--wash)}
+.hrail::-webkit-scrollbar-thumb{background:var(--mute);border-radius:7px;border:3px solid var(--wash)}
+.hrail::-webkit-scrollbar-thumb:hover{background:var(--ink2)}
+.tscroll.cut-r{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 36px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 36px),transparent)}
+.tscroll.cut-l{-webkit-mask-image:linear-gradient(to left,#000 calc(100% - 36px),transparent);mask-image:linear-gradient(to left,#000 calc(100% - 36px),transparent)}
+.tscroll.cut-r.cut-l{-webkit-mask-image:linear-gradient(to right,transparent,#000 36px,#000 calc(100% - 36px),transparent);mask-image:linear-gradient(to right,transparent,#000 36px,#000 calc(100% - 36px),transparent)}
+@media print{.hrail{display:none}.tscroll{-webkit-mask-image:none!important;mask-image:none!important}}
