@@ -1051,6 +1051,7 @@ S.QUICK = [
   { slug: 'stakes', name: 'Stakes races this year', sub: function (H) { return H && H.stakes && H.stakes.races != null ? pl(H.stakes.races, 'race') : ''; } },
   { slug: 'first-starters', name: 'First-time starters this year', sub: function (H) { var d = H && H.debuts; return d && d.count ? num(d.count) + ' debuts' + (d.debuts ? ', ' + f1(100 * d.wins / d.debuts) + '% won' : '') : ''; } },
   { slug: 'trainer-rankings', name: 'Trainer rankings this year', sub: function (H) { return H && H.rankings && H.rankings.count != null ? (H.rankings.rated != null ? num(H.rankings.rated) + ' rated, ' : '') + num(H.rankings.count) + ' trainers' : ''; } },
+  { slug: 'champions', name: 'Champions this year', sub: function (H) { return H && H.champ ? H.champ : 'Horse of the Year and every division'; } },
   { slug: 'new-trainer', name: 'First time for a new trainer', sub: function (H) { return H && H.changes && H.changes.pairs != null ? num(H.changes.pairs) + ' changes of trainer' : ''; } },
   { href: '/top25', name: 'Top 25 speeds of the week', sub: function () { return 'Opens in the current screen'; } },
   { href: '/residency', name: 'Residency leaderboards', sub: function () { return 'Opens in the current screen'; } }

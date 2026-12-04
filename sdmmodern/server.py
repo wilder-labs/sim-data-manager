@@ -13,8 +13,50 @@ from . import share as SH
 from . import updater as UP
 from . import top25 as T25
 from . import residency_portal as RP
+from . import champions as CH
 
 STATIC = os.path.join(os.path.dirname(__file__), 'static')
+
+
+def champions(app):
+    """The app's Champions keeper, made on first use. It reads the database on its own read-only connection."""
+    c = getattr(app, 'champions', None)
+    if c is None:
+        with app.lock:
+            anchor = app.store.anchor()
+        c = app.champions = CH.Champions(app.store.path, anchor, log=lambda *a: print(*a, flush=True))
+    return c
+
+
+def champions_api(app, path, q):
+    c = champions(app)
+    years = c.years()
+    try:
+        year = int(q.get('year') or 0)
+    except ValueError:
+        year = 0
+    if year not in years:
+        year = years[0] if years else 0
+    if not year:
+        return dict(ready=False, error='There are no races in the database yet.')
+    if path == '/api/champions':
+        return c.summary(year)
+    if path == '/api/champions/full':
+        dv = q.get('div') or 'hoty'
+        if dv not in CH.DIV_KEYS:
+            dv = 'hoty'
+        try:
+            page, per = max(0, int(q.get('page') or 0)), int(q.get('per') or 10)
+        except ValueError:
+            page, per = 0, 10
+        return c.division_page(year, dv, page, per, (q.get('q') or '')[:40])
+    if path == '/api/champions/horse':
+        try:
+            hid = int((q.get('id') or '0')[:12])
+        except ValueError:
+            return dict(ready=False, error='bad horse id')
+        return c.horse(hid, year)
+    return dict(error='not found')
 
 
 class App:
@@ -100,6 +142,8 @@ def make_handler(app):
                             A.configure(app.store)
                         w = A.list_packs(); app.packs_cache = (time.time(), w)
                     return self._send(dict(weeks=w, first_2020=A.FIRST_2020_PACK))
+                if u.path.startswith('/api/champions'):   # Horse of the Year and the division champions, read-only
+                    return self._send(champions_api(app, u.path, q))
                 if u.path == '/api/sire':              # cache only: a sire already saved in the database; nothing is looked up on the site
                     hid = int(q.get('hid') or 0)
                     with app.lock:

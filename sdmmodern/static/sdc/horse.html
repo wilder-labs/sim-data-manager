@@ -19,7 +19,41 @@
 var S = window.SDC, esc = S.esc, num = S.num, money = S.money, sp = S.sp, I = S.I;
 var id = (S.get('id', '') || '').replace(/\D/g, '').slice(0, 12);
 var main = document.getElementById('main');
-var D = null, INFO = {}, F = null;
+var D = null, INFO = {}, F = null, CHP = null;
+var YEAR = /^\d{4}$/.test(S.get('year', '')) ? Number(S.get('year', '')) : 0;
+
+/* ---- the championship line, the year tabs and the counted races (sdmmodern/champions.py) */
+function champLine() {
+  var c = CHP;
+  if (!c || !c.ready || !c.found || !(c.score > 0)) return '';
+  var t = c.place === 1 ? 'leads ' + esc(c.title) : S.ordn(c.place) + ' of ' + num(c.of) + ' in ' + esc(c.title);
+  if (c.open_place) t += ', ' + (c.open_place === 1 ? 'leads ' : S.ordn(c.open_place) + ' in ') + esc(c.open_title);
+  if (c.hoty_place) t += c.hoty_place === 1 ? ' and Horse of the Year' : ', ' + S.ordn(c.hoty_place) + ' for Horse of the Year';
+  var champs = '/lists/champions' + (c.year !== c.current ? '?year=' + c.year : '');
+  var more = YEAR ? '<a class="lk" href="#champ">The races that count</a>' : '<a class="lk" href="' + esc(S.hrefHorse(id) + '&year=' + c.year + '#champ') + '">The races that count</a>';
+  return '<p class="hline"><span class="tlab2">' + c.year + ' championship</span><b>' + S.f1(c.score) + '</b><span>' + t + '</span>' + more + '<a class="lk" href="' + esc(champs) + '">See the champions</a></p>';
+}
+function yearTabs() {
+  var ys = CHP && CHP.years;
+  if (!ys || ys.length < 2) return '';
+  var all = ys.reduce(function (a, y) { return a + y.starts; }, 0);
+  return '<nav class="ytabs" aria-label="Show one year"><a href="' + esc(S.hrefHorse(id)) + '"' + (YEAR ? '' : ' aria-current="page"') + '>All years<small>' + num(all) + '</small></a>' +
+    ys.map(function (y) { return '<a href="' + esc(S.hrefHorse(id) + '&year=' + y.year) + '"' + (YEAR === y.year ? ' aria-current="page"' : '') + '>' + y.year + '<small>' + num(y.starts) + '</small></a>'; }).join('') + '</nav>';
+}
+function champSection(phone) {
+  var c = CHP;
+  if (!YEAR || !c || !c.ready || !c.found || !(c.score > 0)) return '';
+  var rows = (c.races || []).map(function (r) {
+    return '<tr><td class="l">' + S.lk(S.hrefRace(r.racenum), S.date(r.date)) + '</td><td class="l">' + esc(r.cls || '') + '</td><td>' + money(r.purse) + '</td><td class="l">' + S.ordn(r.fin) + '</td><td>' + num(r.size) + '</td><td>' + S.f1(r.dist) + '</td><td>' + sp(r.sp) + '</td><td class="b">' + S.f1(r.pts) + '</td></tr>';
+  }).join('');
+  var p = 'The best ' + (c.counted >= 8 ? '8 races count' : '8 races count; ' + (c.counted === 1 ? 'one scores' : num(c.counted) + ' score')) + ', plus ' + S.f1(c.cons) + ' for consistency, for ' + S.f1(c.score) + '.';
+  var tbl = '<div class="tscroll"><table class="t"><thead><tr><th scope="col" class="l">Date</th><th scope="col" class="l">Class</th><th scope="col">Purse</th><th scope="col" class="l">Finish</th><th scope="col">Field</th><th scope="col">Furlongs</th><th scope="col">Speed</th><th scope="col">Points</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+  var champs = '/lists/champions' + (c.year !== c.current ? '?year=' + c.year : '');
+  if (phone) return '<section class="m-sec" id="champ"><h2>' + c.year + ' championship score</h2><p class="sub-p">' + p + '</p>' + tbl + '<div class="more"><a class="btn block" href="' + esc(champs) + '">See the champions' + I.next + '</a></div></section>';
+  return '<section class="sec" id="champ"><div class="wrap"><div class="sec-head"><div><h2>' + c.year + ' championship score</h2><p>' + p + '</p></div>' +
+    '<a class="more-link" href="' + esc(champs) + '">See the champions' + I.next + '</a></div>' + tbl + '</div></section>';
+}
+function champJump() { return champSection(false) ? '<a href="#champ">' + CHP.year + ' championship</a>' : ''; }
 
 function mount() {
   S.header({});
@@ -79,7 +113,7 @@ function render() {
     var span = S.date(rows[rows.length - 1].date) + (rows.length > 1 ? ' to ' + S.date(rows[0].date) : '');
     main.innerHTML = '<section class="hero horse"><div class="wrap">' + kicker +
       '<h1' + (longName ? ' class="long"' : '') + '>' + ename + '</h1>' +
-      '<p class="lede">' + trainerLine(rows, she) + '</p>' +
+      '<p class="lede">' + trainerLine(rows, she) + '</p>' + champLine() + yearTabs() +
       '<dl class="score">' + S.scoreCells(s, best ? S.raceLink(best, bestTxt) : '', span) + '</dl>' +
       (cov ? '<p class="covline">' + cov + '</p>' : '') +
       '<nav class="ptabs" aria-label="' + ename + ' in both sections">' +
@@ -87,7 +121,7 @@ function render() {
       '<a href="' + esc(location.pathname + location.search) + '" aria-current="page">' + I.flag + '<span><b>' + Her + ' ' + num(rows.length) + ' ' + (rows.length === 1 ? 'race' : 'races') + '</b><small>' + esc(S.SITE.name) + '</small></span></a></nav>' +
       '</div></section>' +
       '<div class="jumpbar"><div class="wrap"><nav class="jump" aria-label="On this page"><span class="jump-label">On this page</span>' +
-      '<a href="#splits" aria-current="true">Speed and splits</a><a href="#races">Races <span class="ct">' + num(rows.length) + '</span></a></nav></div></div>' +
+      '<a href="#splits" aria-current="true">Speed and splits</a>' + champJump() + '<a href="#races">Races <span class="ct">' + num(rows.length) + '</span></a></nav></div></div>' +
       '<section class="sec" id="splits"><div class="wrap">' +
       '<div class="sec-head"><div><h2>' + esc(S.poss(name)) + ' speed and splits</h2><p>How often ' + (she ? 'she' : 'he') + ' ran fast, and how ' + (she ? 'she' : 'he') + ' did by surface, distance and class.</p></div></div>' +
       '<div class="sgrid"><div class="scard"><h3>How often ' + (she ? 'she' : 'he') + ' reached a speed</h3>' + S.meters(s) +
@@ -95,13 +129,13 @@ function render() {
       '<div class="form5">' + rows.slice(0, 5).map(function (r) { return '<span>' + S.fin(r.fin) + sp(r.sp) + '</span>'; }).join('') + '</div>' +
       '<dl class="mini"><div><dt>Best single race</dt><dd>' + money(s.best_earn) + '</dd></div><div><dt>Lifetime BP</dt><dd>' + num(s.bp_total) + '</dd></div></dl></div>' +
       '<div class="stack"><div><h3>By surface and distance</h3>' + S.byTypeTable(s) + '</div><div><h3>By class</h3>' + S.byClassTable(s) + '</div></div></div>' +
-      '</div></section>' +
+      '</div></section>' + champSection(false) +
       '<section class="sec last" id="races"><div class="wrap" id="races-in"></div></section>';
   } else {
     main.innerHTML = '<section class="m-hero">' + kicker +
       '<h1' + (longName ? ' class="long"' : '') + '>' + ename + '</h1>' +
       '<div class="parents"><a class="pill" href="' + esc(S.hrefTrainer(rows[0].oname)) + '">trained by <b>' + esc(rows[0].oname) + '</b></a></div>' +
-      S.ringrow(s) + S.tiles4(s, best ? esc(best.track) + ' race ' + esc(best.race_no) : '') +
+      champLine() + yearTabs() + S.ringrow(s) + S.tiles4(s, best ? esc(best.track) + ' race ' + esc(best.race_no) : '') +
       (cov ? '<p class="covline">' + cov + '</p>' : '') +
       '<nav class="ptabs" aria-label="' + ename + ' in both sections">' +
       (hasReg ? '<a href="' + esc(regHref) + '">' + I.tree + '<span><b>Pedigree</b><small>Sim Registry</small></span><span class="arr">' + I.next + '</span></a>' : '') +
@@ -109,7 +143,7 @@ function render() {
       '<nav class="m-jump" aria-label="On this page"><a href="#splits" aria-current="true">Speed by surface</a><a href="#class">By class</a><a href="#races">Races <span class="ct">' + num(rows.length) + '</span></a></nav>' +
       '<section class="m-sec first" id="splits"><h2>' + esc(S.poss(name)) + ' speed by surface</h2>' + S.mByType(s) +
       '<div class="scard"><h3>How often ' + (she ? 'she' : 'he') + ' reached a speed</h3>' + S.meters(s) + '</div></section>' +
-      '<section class="m-sec" id="class"><h2>' + ename + ' by class</h2>' + S.mByClass(s) + '</section>' +
+      '<section class="m-sec" id="class"><h2>' + ename + ' by class</h2>' + S.mByClass(s) + '</section>' + champSection(true) +
       '<section class="m-sec" id="races"><div id="races-in"></div></section>';
   }
   racesOpts.el = document.getElementById('races-in');
@@ -145,18 +179,29 @@ if (!/^\d{1,12}$/.test(id)) {
 mount();
 var t0 = performance.now();
 F = S.pageFilter(false);
+if (YEAR) F = Object.assign(F, { from: YEAR + '-01-01', to: YEAR + '-12-31', on: true, note: 'in ' + YEAR });
+/* the championship line: asked for alongside the races; while the season is still being worked out, asked again */
+function champ(n) {
+  return S.api('/api/champions/horse?id=' + encodeURIComponent(id) + (YEAR ? '&year=' + YEAR : '')).then(function (c) {
+    CHP = c;
+    if (!c.ready && !c.error && n < 12) setTimeout(function () { champ(n + 1).then(function () { if (D && CHP && CHP.ready) { render(); if (!YEAR) S.filterBar(F); } }); }, 4000);
+    return c;
+  }).catch(function () { return null; });
+}
+var champP = champ(0);
 S.filterWeeks(F).then(function (w) {
-  return Promise.all([S.searchApi({ kind: 'horse', hid: id, first_week: w.first, last_week: w.last, current_owner_only: F.cur }), S.info()]);
+  return Promise.all([S.searchApi({ kind: 'horse', hid: id, first_week: w.first, last_week: w.last, current_owner_only: F.cur }), S.info(), champP]);
 }).then(function (x) {
   D = x[0]; INFO = x[1] || {};
   D.rows = D.rows || [];
   var title = D.rows.length ? S.tc(D.rows[0].hname) + ', races' : 'Horse ' + id;
   S.enter('horse:' + id, title);
   render();
-  S.filterBar(F);
+  if (!YEAR) S.filterBar(F);
+  if (location.hash === '#champ') { var ce = document.getElementById('champ'); if (ce) ce.scrollIntoView(); }
   document.documentElement.dataset.ready = String(Math.round(performance.now() - t0));
 }).catch(function (e) { S.enter('horse:' + id, 'Horse ' + id); fail(e.message); });
-S.onMode(function () { render(); S.filterBar(F); });
+S.onMode(function () { render(); if (!YEAR) S.filterBar(F); });
 })();
 </script>
 </body>

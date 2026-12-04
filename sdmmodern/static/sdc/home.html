@@ -18,7 +18,7 @@
 'use strict';
 var S = window.SDC, esc = S.esc, num = S.num, I = S.I;
 var main = document.getElementById('main');
-var H = null, HERR = '', INFO = {};
+var H = null, HERR = '', INFO = {}, CH = null;
 
 S.enter('home', S.SITE.short + ' home');
 
@@ -60,6 +60,22 @@ function rankBlock(phone) {
   return '<div class="tscroll">' + S.raceTable(rows, { cols: S.RANK_COLS, defs: S.RANK_DEFS, sortKey: 'rate', sortDir: 'desc', plain: true }) + '</div>';
 }
 
+var SHORT = { hoty: 'Horse of the Year', '2': '2-Year-Old', '2f': '2-Year-Old Filly', '3': '3-Year-Old', '3f': '3-Year-Old Filly', '4': 'Older Horse', '4f': 'Older Filly or Mare' };
+/* the quick lists menu: the home answer plus who leads Horse of the Year */
+function menuData() {
+  var lead = CH && CH.divisions[0].rows[0];
+  return lead ? Object.assign({}, H || {}, { champ: S.tc(lead.name) + ' leads Horse of the Year' }) : H;
+}
+function champBlock() {
+  if (!CH) return '';
+  return '<div class="strip">' + CH.divisions.map(function (d) {
+    var w = d.rows[0];
+    var href = d.key === 'hoty' ? '/lists/champions' : '/lists/champions/full?div=' + encodeURIComponent(d.key);
+    return '<a class="stile" href="' + esc(href) + '"><small>' + esc(SHORT[d.key]) + '</small><b>' + (w ? esc(S.tc(w.name)) : 'No one yet') + '</b><span>' +
+      (w ? esc((w.age != null ? w.age + 'yo ' : '') + w.sex_word) + ' &middot; ' + S.f1(w.score) : '&nbsp;') + '</span></a>';
+  }).join('') + '</div>';
+}
+
 function render() {
   S.header({ nav: 'home' });
   var phone = S.phone();
@@ -73,6 +89,8 @@ function render() {
       '<div><div class="sec-head"><div><h2>Best speeds, last 30 days</h2><p id="h-spd-d"></p></div>' +
       '<a class="more-link" href="' + esc(S.hrefList('best-speeds')) + '">Open the whole list' + I.next + '</a></div><div id="h-spd"></div></div>' +
       '</div></section>' +
+      '<section class="sec" id="champs" hidden><div class="wrap"><div class="sec-head"><div><h2>Champions this year</h2><p id="h-champ-d"></p></div>' +
+      '<a class="more-link" href="/lists/champions">See all the champions' + I.next + '</a></div><div id="h-champ"></div></div></section>' +
       '<section class="sec last" id="trainers"><div class="wrap">' +
       '<div class="sec-head"><div><h2>Trainer rankings this year</h2><p id="h-rank-d"></p></div>' +
       '<a class="more-link" href="' + esc(S.hrefList('trainer-rankings')) + '">Open the whole list' + I.next + '</a></div><div id="h-rank"></div>' + S.KEYS_D + '</div></section>';
@@ -80,6 +98,8 @@ function render() {
     main.innerHTML = '<section class="m-home"><h1>Search</h1><p class="lede">A horse, a trainer or a race.</p><div id="home-form"></div><div id="h-facts"></div></section>' +
       '<section class="m-sec" id="lists"><h2>Quick lists</h2><div id="h-menu"></div></section>' +
       '<section class="m-sec" id="speeds"><h2>Best speeds, last 30 days</h2><div id="h-spd"></div></section>' +
+      '<section class="m-sec" id="champs" hidden><h2>Champions this year</h2><p class="sub-p" id="h-champ-d"></p><div id="h-champ"></div>' +
+      '<div class="more"><a class="btn block" href="/lists/champions">See all the champions' + I.next + '</a></div></section>' +
       '<section class="m-sec" id="trainers"><h2>Trainer rankings this year</h2><p class="sub-p" id="h-rank-d"></p><div id="h-rank"></div>' + S.KEYS_M + '</section>';
   }
   form();
@@ -91,7 +111,11 @@ function fill() {
   var put = function (id, html) { var e = document.getElementById(id); if (e) e.innerHTML = html; };
   S.footer(document.getElementById('sdc-foot'), INFO);
   put('h-facts', facts(phone));
-  put('h-menu', S.quickMenu(H));
+  put('h-menu', S.quickMenu(menuData()));
+  var cs = document.getElementById('champs');
+  if (cs) cs.hidden = !CH;
+  put('h-champ-d', CH ? 'Who leads each title now, ' + S.date(CH.first_date) + ' to ' + S.date(CH.through) + '. Best ' + CH.how.best + ' races plus consistency.' : '');
+  put('h-champ', champBlock());
   put('h-spd-d', H ? S.date(H.speeds.first_date) + ' to ' + S.date(H.speeds.last_date) + '. The first 8 of the list.' : '');
   put('h-spd', speedsBlock(phone));
   var rd = document.getElementById('h-rank-d');
@@ -106,6 +130,13 @@ Promise.all([S.info(), S.home().catch(function (e) { HERR = e.message; return nu
   fill();
   document.documentElement.dataset.ready = String(Math.round(performance.now() - t0));
 });
+/* this year's champions: built in the background after a restart, so ask again a few times */
+(function champs(n) {
+  S.api('/api/champions').then(function (d) {
+    if (d.ready && d.year === d.current) { CH = d; fill(); }
+    else if (!d.ready && !d.error && n < 15) setTimeout(function () { champs(n + 1); }, 4000);
+  }).catch(function () {});
+})(0);
 S.onMode(render);
 })();
 </script>

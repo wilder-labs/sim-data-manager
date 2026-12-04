@@ -20,7 +20,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 
 DEFAULT_URL = 'https://github.com/wilder-labs/sim-data-manager/releases/download/data/SDM-2026.zip'
-GET_OK = {'/', '/classic', '/m', '/horse', '/race', '/race/form', '/trainer', '/home', '/search', '/lists', '/api/home', '/registry', '/family', '/api/family', '/api/reg-search', '/registry/sires', '/breeding', '/api/sires', '/api/reg-sire', '/api/offspring', '/api/cross', '/api/info', '/api/tracks', '/api/date', '/api/race-form', '/api/suggest', '/api/form-races', '/api/trainer-rating', '/api/reg-suggest', '/api/ping', '/healthz',
+GET_OK = {'/', '/classic', '/m', '/horse', '/race', '/race/form', '/trainer', '/home', '/search', '/lists', '/api/home', '/registry', '/family', '/api/family', '/api/reg-search', '/registry/sires', '/breeding', '/api/sires', '/api/reg-sire', '/api/offspring', '/api/cross', '/api/info', '/api/tracks', '/api/date', '/api/race-form', '/api/suggest', '/api/form-races', '/api/trainer-rating', '/api/champions', '/api/champions/full', '/api/champions/horse', '/lists/champions', '/lists/champions/full', '/api/reg-suggest', '/api/ping', '/healthz',
           '/top25', '/api/top25',
           '/residency', '/api/residency/status', '/api/residency/roster', '/api/residency/list', '/api/residency/board', '/api/residency/export', '/api/residency/polls', '/api/residency/rating', '/api/residency/embed', '/api/residency/live'}           # Top 25 Speeds: read-only lists from files in the program; adding files stays off
 POST_OK = {'/api/search', '/api/last-runs', '/api/owner-changes', '/api/best-speeds', '/api/current-horses', '/api/first-time-starters',
@@ -52,6 +52,7 @@ GET_OK |= {'/lists/' + x for x in LIST_SLUGS}
 SDC_DIR = os.path.join(ROOT, 'sdmmodern', 'static', 'sdc')
 SDC_PAGES = {'/horse': 'horse.html', '/race': 'race.html', '/race/form': 'form.html', '/trainer': 'trainer.html', '/': 'home.html', '/search': 'search.html', '/lists': 'lists.html'}
 SDC_PAGES.update({'/lists/' + x: 'lists.html' for x in LIST_SLUGS})
+SDC_PAGES.update({'/lists/champions': 'champions.html', '/lists/champions/full': 'champions.html'})
 # The Sim Registry pages: the new look at the usual addresses, the old ones at /classic for comparison
 REG_PAGES = {'/registry': 'registry.html', '/registry/sires': 'sires.html', '/registry/classic': 'family.html', '/registry/sires/classic': 'breeding.html'}
 GET_OK |= set(REG_PAGES)
@@ -543,6 +544,10 @@ def warm_up(port, app=None):
             log('warmed', path, '%.1fs' % (time.time() - t0))
         except Exception as e:
             log('warm-up skipped', path, type(e).__name__)
+    try:                                    # this year's champions, built in the background on their own connection
+        urllib.request.urlopen('http://127.0.0.1:%d/api/champions' % port, timeout=30).read()
+    except Exception as e:
+        log('warm-up skipped /api/champions', type(e).__name__)
     try:
         urllib.request.urlopen('http://127.0.0.1:%d/api/home' % port, timeout=120).read()
     except Exception as e:
