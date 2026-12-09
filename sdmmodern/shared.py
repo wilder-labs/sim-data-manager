@@ -1,11 +1,14 @@
 """Pulls the shared race database from a Google Drive link or a GitHub release link and swaps it in for the local one.
-Your own settings, saved stables and watch lists are carried over. The old database is kept once as sdm-before-shared.db."""
+Your own settings, saved stables and watch lists are carried over. The old database is kept once as sdm-before-shared.db.
+Also answers "is a newer shared database out?" for the offer the window shows on start (it never downloads by itself)."""
 import os, re, sqlite3, threading, time, zipfile, http.cookiejar, urllib.request, urllib.parse, urllib.error, html as H, json
+from . import APP_VERSION
+from .store import week_to_date
 
 DEFAULT_LINK = 'https://github.com/wilder-labs/sim-data-manager/releases/download/data/SDM-database.zip'                                   # set to the shared database link (a GitHub release file or a Drive link); users can also paste their own
 ALLOW_HOSTS = {'drive.google.com', 'drive.usercontent.google.com', 'docs.google.com', 'github.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com'}
 SCHEMES = ('https',)
-UA = 'SimDataManager/0.9.2 (shared database pull)'
+UA = 'SimDataManager/%s (shared database pull)' % APP_VERSION
 PRIVATE_TABLES = ('stable_groups', 'sire_watch', 'sire_prices', 'race_calls')
 KEEP_NEW_SETTINGS = ('anchor_week', 'anchor_date', 'earn_v', 'oc_sig')
 CHUNK = 1 << 20
@@ -14,6 +17,10 @@ FOLDER_URL = 'https://drive.google.com/embeddedfolderview?id='
 DB_NAME = 'SDM-database.zip'
 START_URL = 'https://drive.google.com/uc?export=download&id='
 BACKUP = 'sdm-before-shared.db'
+DATA_API = 'https://api.github.com/repos/wilder-labs/sim-data-manager/releases/tags/data'      # the release DEFAULT_LINK points at
+DATA_CHECK_EVERY = 6 * 3600          # the database is rebuilt once a week, so a check every 6 hours is plenty
+_NOTE_PACK = re.compile(r'\(pack (\d+)\)')
+_NOTE_DATE = re.compile(r'pack dated (\d{4}-\d{2}-\d{2})')
 
 
 def file_id(link):
@@ -168,6 +175,68 @@ def download_bytes(fid, limit=400 << 20):
     if len(data) > limit:
         raise ValueError('That file is bigger than expected.')
     return data
+
+
+def read_data_notes(body):
+    """The weekly release notes say 'Race data through the weekly pack dated 2026-12-06 (pack 10365). ...'.
+    Returns (10365, '2026-12-06'), or (None, '') when the notes do not say which pack the database holds."""
+    m, d = _NOTE_PACK.search(body or ''), _NOTE_DATE.search(body or '')
+    return (int(m.group(1)) if m else None), (d.group(1) if d else '')
+
+
+class _ApiRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        p = urllib.parse.urlparse(newurl)
+        if p.scheme != 'https' or p.hostname != 'api.github.com':
+            raise urllib.error.URLError('The check was sent somewhere unexpected, so it was stopped.')
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def fetch_data_release():
+    """What the shared database on the 'data' release holds: dict(week, date, size), or None when the release does not say.
+    One small request to GitHub's API; nothing is downloaded."""
+    op = urllib.request.build_opener(_ApiRedirect)
+    req = urllib.request.Request(DATA_API, headers={'User-Agent': UA, 'Accept': 'application/vnd.github+json'})
+    with op.open(req, timeout=20) as r:
+        d = json.loads(r.read(1 << 20).decode('utf-8', 'replace'))
+    week, date = read_data_notes(str(d.get('body') or ''))
+    size = next((int(a.get('size') or 0) for a in d.get('assets') or [] if a.get('name') == DB_NAME), 0)
+    if not week or not size:
+        return None
+    return dict(week=week, date=date, size=size)
+
+
+def data_status(store, lock, force=False, now=None, fetch=None):
+    """Is a newer shared database out than the race data in this database? Asks GitHub at most every DATA_CHECK_EVERY seconds
+    (the answer is kept in settings). Returns dict(state=available | current | unknown | custom, have, have_date, week, date, size_mb).
+    'custom' means the user gets the database from a link of their own, so there is nothing to compare with."""
+    now = now or time.time()
+    with lock:
+        link = (store.get_setting('shared_link', '') or DEFAULT_LINK).strip()
+        have = store.db.execute('SELECT COALESCE(MAX(week),0) FROM weeks').fetchone()[0]
+        aw, ad = store.anchor()
+        cached = store.get_setting('data_check', '')
+    out = dict(have=have, have_date=week_to_date(have, aw, ad).isoformat() if have else '')
+    if link != DEFAULT_LINK:
+        return dict(out, state='custom')
+    try:
+        c = json.loads(cached) if cached else None
+    except ValueError:
+        c = None
+    if force or not isinstance(c, dict) or not 0 <= now - c.get('at', 0) < DATA_CHECK_EVERY:
+        try:
+            rel = (fetch or fetch_data_release)()
+        except Exception:
+            return dict(out, state='unknown')          # offline or GitHub busy: stay quiet, try again next time
+        c = dict(at=now, rel=rel)
+        with lock:
+            store.set_setting('data_check', json.dumps(c))
+    rel = c.get('rel')
+    if not rel:
+        return dict(out, state='unknown')
+    out.update(week=rel['week'], date=rel['date'], size_mb=max(1, round(rel['size'] / 1048576)))
+    out['state'] = 'available' if rel['week'] > have else 'current'
+    return out
 
 
 class Pull:

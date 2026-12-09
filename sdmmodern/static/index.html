@@ -105,6 +105,9 @@ dialog .row{display:flex;gap:8px;align-items:center;margin:6px 0;flex-wrap:wrap}
 dialog .btns{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
 .msg{padding:8px 10px;border-radius:5px;margin:8px 0;background:var(--hi)}
 .msg.err{color:var(--bad)}.msg.ok{color:var(--good)}
+#databar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 14px;background:color-mix(in srgb,var(--accent) 12%,var(--panel));border-bottom:1px solid var(--line);border-left:4px solid var(--accent);color:var(--ink);position:relative;z-index:15}
+#databar[hidden]{display:none}#databar .grow{flex:1}#databar .err b{color:var(--bad)}
+#databar .dbkeep{color:var(--mute)}#databar .dbprog{flex:0 0 220px;height:8px;border-radius:4px;background:var(--line);overflow:hidden}#databar .dbprog i{display:block;height:100%;width:0;background:var(--accent);transition:width .4s}
 .empty{padding:40px;text-align:center;color:var(--mute)}
 @media print{#menubar,#search,#side,#status .noprint{display:none}body{height:auto;display:block}#scroll{overflow:visible}thead th{position:static}}
 
@@ -781,6 +784,7 @@ html[data-theme="paper"] dialog a:not(.viewerlink){color:var(--accent);text-deco
   <button type="button" id="themebtn" title="Choose a theme">Theme</button>
 </div>
 
+<div id="databar" hidden role="status" aria-live="polite"></div>
 <form id="search" autocomplete="off">
   <fieldset><legend>Type of search</legend>
     <label><input type="radio" name="kind" value="horse" checked>Horse</label>
@@ -1491,14 +1495,14 @@ const actions={
  exit(){dialog(`<h3>Exit Sim Data Manager?</h3><div class="small">This closes the program. A download that is still running will stop; you can start it again later and it picks up where it left off.</div><div class="btns"><button type="button" onclick="closeDlg()">Cancel</button><button type="button" class="primary" id="exgo">Exit</button></div>`);
   $('#exgo').onclick=async()=>{try{await api('/api/quit',{method:'POST',headers:UPD.H,body:'{}'})}catch(e){}
    document.body.innerHTML='<p style="padding:30px;font:16px sans-serif">Sim Data Manager has closed. You can close this window.</p>'}},
- about(){dialog(`<h3>Sim Data Manager <span class="small" id="abver" style="font-weight:400"></span></h3><div class="small">A <a href="https://wilderlabs.studio" target="_blank" rel="noopener">Wilder Labs Studio</a> product. <a href="https://wilderlabs.studio" target="_blank" rel="noopener">wilderlabs.studio</a></div><div class="small" style="margin-top:8px">A private research tool for the horse racing sim. It keeps every race in a database on this computer, so you can look up horses, trainers and races, and compare speed figures. Everything you see comes from the database on this computer. Nothing is read from the sim site. The only downloads are the new race data and the shared database that you start yourself, and the update check on GitHub.</div><div class="btns"><button class="primary" onclick="closeDlg()">OK</button></div>`);api('/api/update/status').then(r=>{const v=$('#abver');if(v&&r.current)v.textContent='version '+r.current}).catch(()=>{})},
- help(){dialog(`<h3>How to Use This</h3><div class="small"><a href="https://wilderlabs.studio/sim-tools/sim-data-manager-guide/" target="_blank" rel="noopener">Open the full guide in your browser &#8599;</a><br><br><b>Searching.</b> Pick Horse, Trainer or Race, type a name or ID, and press Search. Click any row for details in the side panel.<br><br><b>New data.</b> Open <b>Data &rarr; Get New Race Data</b> to download the latest weekly packs. The program also checks once when it starts.<br><br><b>Trainers.</b> To see several stables at once, type their names in the Trainer box separated by commas.<br><br><b>Saving.</b> Use <b>Data &rarr; Save Results as CSV</b> to open the current list in a spreadsheet.</div><div class="btns"><button class="primary" onclick="closeDlg()">OK</button></div>`)},
+ about(){dialog(`<h3>Sim Data Manager <span class="small" id="abver" style="font-weight:400"></span></h3><div class="small">A <a href="https://wilderlabs.studio" target="_blank" rel="noopener">Wilder Labs Studio</a> product. <a href="https://wilderlabs.studio" target="_blank" rel="noopener">wilderlabs.studio</a></div><div class="small" style="margin-top:8px">A private research tool for the horse racing sim. It keeps every race in a database on this computer, so you can look up horses, trainers and races, and compare speed figures. Everything you see comes from the database on this computer. Nothing is read from the sim site. The only downloads are the new race data and the shared database, and only when you start them. On start it asks GitHub whether a newer version or a newer shared database is out.</div><div class="btns"><button class="primary" onclick="closeDlg()">OK</button></div>`);api('/api/update/status').then(r=>{const v=$('#abver');if(v&&r.current)v.textContent='version '+r.current}).catch(()=>{})},
+ help(){dialog(`<h3>How to Use This</h3><div class="small"><a href="https://wilderlabs.studio/sim-tools/sim-data-manager-guide/" target="_blank" rel="noopener">Open the full guide in your browser &#8599;</a><br><br><b>Searching.</b> Pick Horse, Trainer or Race, type a name or ID, and press Search. Click any row for details in the side panel.<br><br><b>New data.</b> When a newer shared database is out, a bar at the top offers it as the program starts. <b>Update now</b> downloads it (about 500 MB) and swaps it in. Your saved stables and settings stay. <b>Not now</b> hides the bar until the next start. To add the weekly packs one at a time instead, open <b>Data &rarr; Get New Race Data</b>.<br><br><b>Trainers.</b> To see several stables at once, type their names in the Trainer box separated by commas.<br><br><b>Saving.</b> Use <b>Data &rarr; Save Results as CSV</b> to open the current list in a spreadsheet.</div><div class="btns"><button class="primary" onclick="closeDlg()">OK</button></div>`)},
  print(){if(!rows.length)return alertBox('Nothing to print yet. Run a search first.');print()},
  export(){if(!rows.length)return alertBox('No data found. You must run a search before exporting.');
   const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"';const VX=vcols();const csv=[VX.map(c=>q(c[1])).join(',')].concat(view.map(r=>VX.map(([k])=>q(r[k])).join(','))).join('\r\n');
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='sim-data-results.csv';a.click()}
 };
-async function refreshInfo(){try{const i=await api('/api/info');{const c=$('#datachip');if(c)c.innerHTML=i.last_date?`Race data <b>${i.first_date||'?'}</b> to <b>${i.last_date}</b>`:'No race data yet'}document.title=`Sim Data Manager Personal - ${i.entries.toLocaleString()} runners, ${i.first_date??'-'} to ${i.last_date??'-'}`}catch(e){}}
+async function refreshInfo(){try{const i=await api('/api/info');{const c=$('#datachip');if(c)c.innerHTML=i.last_date?`Race data <b>${i.first_date||'?'}</b> to <b>${i.last_date}</b>`:'No race data yet'}document.title=`Sim Data Manager - ${i.entries.toLocaleString()} runners, ${i.first_date??'-'} to ${i.last_date??'-'}`}catch(e){}}
 let lastAuto=false;
 async function autoBanner(){try{const s=await api('/api/archive/status');const a=$('#auto');
   if(s.running&&s.auto){a.textContent=s.total?`Getting new race data: ${s.done} of ${s.total}…`:'Checking for new race data…';lastAuto=true}
@@ -1648,7 +1652,8 @@ const FORM=(()=>{
 // ---- new weekly pack pop-up: asks the server (which reads the archive page only once a new pack is due), then offers the download
 {const KEY='sdm_packskip';
  const skipped=()=>{try{return localStorage.getItem(KEY)}catch(e){return null}};
- setTimeout(async()=>{try{const r=await api('/api/archive/check');
+ setTimeout(async()=>{try{const d=await DATA.check;if(d&&(d.state==='available'||d.state==='busy'))return;
+   const r=await api('/api/archive/check');
    if(r.state!=='available'||r.auto||String(skipped())===String(r.newest))return;
    if(document.querySelector('dialog[open]'))return;
    const n=r.count,fd=x=>new Date(x+'T12:00:00').toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric',year:'numeric'});
@@ -1659,6 +1664,28 @@ const FORM=(()=>{
  }catch(e){}},2500)}
 
 
+
+// ---- weekly database: on start, the server asks GitHub (at most every 6 hours) whether a newer shared database is out.
+// It is only offered: nothing is downloaded until Update now is pressed. Not now hides it until the next start.
+const DATA={H:{'Content-Type':'application/json','X-SDM':'1'},
+ fd(x){return x?new Date(x+'T12:00:00').toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric',year:'numeric'}):''},
+ bar(h){const b=$('#databar');b.innerHTML=h;b.hidden=!h},
+ offer(r){DATA.bar(`<span><b>New race data is ready</b> through ${esc(DATA.fd(r.date))}. ${r.have?'Yours runs through '+esc(DATA.fd(r.have_date))+'.':'You have no race data yet.'} The download is about ${Number(r.size_mb).toLocaleString()} MB.</span><span class="grow"></span><button type="button" id="dbnot">Not now</button><button type="button" class="primary" id="dbgo">Update now</button>`);
+  $('#dbnot').onclick=()=>DATA.bar('');$('#dbgo').onclick=()=>DATA.start()},
+ async start(){try{await api('/api/shared/start',{method:'POST',headers:DATA.H,body:'{}'})}catch(e){return DATA.fail(e.message)}DATA.watch()},
+ watch(){DATA.bar('<span id="dbmsg">Updating the race data: starting…</span><span class="dbprog" aria-hidden="true"><i id="dbfill"></i></span><span class="dbkeep">Keep this window open until it finishes.</span><span class="grow"></span>');
+  const t=setInterval(async()=>{let s;try{s=await api('/api/shared/status')}catch(e){return}const j=s.job;if(!j)return;
+   const f=$('#dbfill'),m=$('#dbmsg');if(f)f.style.width=j.pct+'%';if(m)m.textContent=`Updating the race data: ${j.phase}… ${j.pct}%`;
+   if(j.running)return;clearInterval(t);
+   if(j.error)return DATA.fail(j.error);
+   const r=j.result||{};if(r.uptodate)return DATA.bar('');
+   let thru='';try{const i=await api('/api/info');thru=i.last_date?' Your data now runs through '+esc(DATA.fd(i.last_date))+'.':''}catch(e){}
+   DATA.bar(`<span><b>Race data updated.</b>${thru} Reload to see it everywhere.</span><span class="grow"></span><button type="button" id="dbx">Close</button><button type="button" class="primary" id="dbre">Reload</button>`);
+   $('#dbx').onclick=()=>DATA.bar('');$('#dbre').onclick=()=>location.reload();refreshInfo()},1000)},
+ fail(m){DATA.bar(`<span class="err"><b>The update stopped.</b> ${esc(m)} Your race data was not changed.</span><span class="grow"></span><button type="button" id="dbx">Close</button><button type="button" class="primary" id="dbgo">Try again</button>`);
+  $('#dbx').onclick=()=>DATA.bar('');$('#dbgo').onclick=()=>DATA.start()}};
+DATA.check=(async()=>{await new Promise(r=>setTimeout(r,1200));
+ try{const r=await api('/api/shared/check');if(r.state==='busy')DATA.watch();else if(r.state==='available')DATA.offer(r);return r}catch(e){return null}})();
 
 // ---- app updates: once a day the server asks GitHub for a newer release; the user decides whether to install it
 const UPD={H:{'Content-Type':'application/json','X-SDM':'1'},KEY:'sdm_updskip',

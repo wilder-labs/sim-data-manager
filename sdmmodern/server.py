@@ -60,8 +60,9 @@ def champions_api(app, path, q):
 
 
 class App:
-    def __init__(self, store):
+    def __init__(self, store, local_only=False):
         self.store = store
+        self.local_only = local_only        # run() sets it: the desktop app answers only 127.0.0.1 / localhost. The hosted site never sets it.
         self.lock = threading.Lock()
         self.last_ping = time.time()
         self.seen_ping = False
@@ -88,7 +89,17 @@ def make_handler(app):
             self.end_headers()
             self.wfile.write(b)
 
+        def _host_ok(self):
+            # the desktop app answers only this computer's own address: a web page that points its own name at 127.0.0.1
+            # (DNS rebinding) gets nothing. The hosted site is reached by its own name, so it does not set local_only.
+            if not app.local_only:
+                return True
+            port = self.server.server_address[1]
+            return (self.headers.get('Host') or '').strip().lower() in ('127.0.0.1:%d' % port, 'localhost:%d' % port)
+
         def do_GET(self):
+            if not self._host_ok():
+                return self._send({'error': 'Request refused.'}, 403)
             u = urlparse(self.path)
             q = {k: v[0] for k, v in parse_qs(u.query).items()}
             try:
@@ -108,6 +119,13 @@ def make_handler(app):
                         d, last = app.store.get_setting('share_dir', ''), app.store.get_setting('share_last', '')
                     j = app.share_job
                     return self._send(dict(dir=d, last=last, job=j.state if j else None))
+                if u.path == '/api/shared/check':          # is a newer weekly database out? (asks GitHub at most every 6 hours; downloads nothing)
+                    if app.pull and app.pull.state['running']:
+                        return self._send(dict(state='busy', job=app.pull.state))
+                    try:
+                        return self._send(SD.data_status(app.store, app.lock))
+                    except Exception:
+                        return self._send(dict(state='unknown'))
                 if u.path == '/api/shared/status':
                     with app.lock:
                         link, last = app.store.get_setting('shared_link', '') or SD.DEFAULT_LINK, app.store.get_setting('shared_last', '')
@@ -172,6 +190,8 @@ def make_handler(app):
                 self._send({'error': str(e)}, 400)
 
         def do_POST(self):
+            if not self._host_ok():
+                return self._send({'error': 'Request refused.'}, 403)
             u = urlparse(self.path)
             q = {k: v[0] for k, v in parse_qs(u.query).items()}
             n = int(self.headers.get('Content-Length') or 0)
@@ -283,6 +303,8 @@ def make_handler(app):
                             return self._send({'error': 'A download is already running.'}, 400)
                         if app.job and app.job.state['running']:
                             return self._send({'error': 'A weekly update is running. Wait for it to finish first.'}, 400)
+                        if app.update and (app.update.state['running'] or app.update.state.get('done')):
+                            return self._send({'error': 'The program is being updated. Restart Sim Data Manager when it is done, then update the race data.'}, 400)
                         with app.lock:
                             link = app.store.get_setting('shared_link', '') or SD.DEFAULT_LINK
                         if not link:
@@ -422,7 +444,7 @@ def run(db_path=None, open_window=True, port=0):
         time.sleep(0.5)
     store = Store(db_path)
     from . import viewer as _vw; _vw.use_store(store)
-    app = App(store)
+    app = App(store, local_only=True)
     srv = ThreadingHTTPServer(('127.0.0.1', port), make_handler(app))
     url = 'http://127.0.0.1:%d/' % srv.server_address[1]
     threading.Thread(target=srv.serve_forever, daemon=True).start()

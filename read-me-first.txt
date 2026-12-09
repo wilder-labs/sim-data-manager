@@ -1,0 +1,44 @@
+Sim Data Manager 1.0
+A Wilder Labs Studio product. https://wilderlabs.studio
+
+Sim Data Manager is a research tool for the eHorseRacing sim. It keeps every race in a database
+on this computer (sdm.db), so you can look up horses, trainers and races and compare speed
+figures. Nothing is read from the sim site.
+
+TO START IT
+  Double-click "Sim Data Manager.bat". It opens in its own Chrome or Edge window.
+  If nothing opens, double-click "Sim Data Manager (show errors).bat" and read what it says.
+  To close it, use Help > Exit Sim Data Manager, or close the window.
+
+THE RACE DATA
+  This download comes with the race database: races from June 2017 to the newest weekly pack
+  at the time the download was built.
+  When a newer database is out, a bar at the top offers it as the program starts.
+    Update now  downloads it (about 500 MB) and swaps it in. Your saved stables and settings stay.
+                Keep the window open until it finishes.
+    Not now     hides the bar until the next start.
+  You can also add the weekly packs one at a time: Data > Get New Race Data.
+
+WHAT IT CHECKS ON ITS OWN
+  When it starts, it asks GitHub whether a newer version of the program (once a day) or a newer
+  race database (every 6 hours at most) is out, and asks the denovo archive whether a new weekly
+  pack is out. These are small checks.
+  Nothing is downloaded until you press a button, unless you turn on "Download new weekly packs
+  by themselves" in Data > Get New Race Data.
+  Program updates keep your database and settings as they are.
+
+FILES IT MAKES IN THIS FOLDER
+  sdm-before-shared.db   your old database, kept once after a database update
+  sdmmodern.prev         the old program files, kept once after a program update
+  residency-data         residency rosters you add
+  top25-speeds.json      Top 25 Speeds weeks you add
+  archive.log            a log of weekly pack downloads
+  window-profile         the program window's own settings
+
+HELP
+  Help > Open the Guide, or https://wilderlabs.studio/sim-tools/sim-data-manager-guide/
+  Help > Message the developer
+
+To remove the program, close it and delete this folder.
+
+License: PolyForm Noncommercial 1.0.0 (see LICENSE).
